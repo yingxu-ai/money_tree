@@ -11,6 +11,8 @@ import {
 } from "@/components/kit";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/MenusPage.auth";
 import type { MenuItem } from "@/types";
 
 function toTableTree(items: MenuItem[]): MenuItem[] {
@@ -66,11 +68,11 @@ export default function MenusPage() {
         extra={
           <AuthButton
             type="primary"
-            permission="menu:view"
+            permission={perm(pageAuth, "create")}
             onClick={() => {
               setEditing(null);
               form.resetFields();
-              form.setFieldsValue({ type: "MENU", sort: 0, visible: true });
+              form.setFieldsValue({ type: "MENU", sort: 0, visible: true, permission_code: undefined });
               setOpen(true);
             }}
           >
@@ -89,6 +91,7 @@ export default function MenusPage() {
           { title: "类型", dataIndex: "type", render: (v) => <Tag>{v}</Tag> },
           { title: "路径", dataIndex: "path" },
           { title: "组件", dataIndex: "component" },
+          { title: "权限码", dataIndex: "permission_code", width: 160 },
           { title: "图标", dataIndex: "icon" },
           { title: "排序", dataIndex: "sort", width: 80 },
           {
@@ -103,7 +106,7 @@ export default function MenusPage() {
             render: (_, record) => (
               <Space>
                 <EditAction
-                  permission="menu:view"
+                  permission={perm(pageAuth, "update")}
                   onClick={() => {
                     setEditing(record);
                     form.setFieldsValue({
@@ -115,12 +118,13 @@ export default function MenusPage() {
                       sort: record.sort,
                       visible: record.visible,
                       icon: record.icon,
+                      permission_code: record.permission_code,
                     });
                     setOpen(true);
                   }}
                 />
                 <DeleteAction
-                  permission="menu:view"
+                  permission={perm(pageAuth, "delete")}
                   title="确认删除菜单？"
                   content={`将删除「${record.name}」，有子菜单时无法删除。`}
                   onConfirm={async () => {
@@ -163,6 +167,11 @@ export default function MenusPage() {
               { value: "MENU", label: "菜单" },
               { value: "BUTTON", label: "按钮" },
             ]}
+            onChange={(type) => {
+              if (type === "BUTTON") {
+                form.setFieldsValue({ visible: false });
+              }
+            }}
           />
         </Form.Item>
         <Form.Item name="path" label="路径">
@@ -170,6 +179,23 @@ export default function MenusPage() {
         </Form.Item>
         <Form.Item name="component" label="组件">
           <Input placeholder="如 system/Users" />
+        </Form.Item>
+        <Form.Item
+          noStyle
+          shouldUpdate={(prev, next) => prev.type !== next.type}
+        >
+          {({ getFieldValue }) =>
+            getFieldValue("type") === "BUTTON" ? (
+              <Form.Item
+                name="permission_code"
+                label="权限码"
+                rules={[{ required: true, message: "按钮需绑定权限码" }]}
+                extra="如 user:create；保存角色时据此写入操作权限"
+              >
+                <Input placeholder="如 user:create" />
+              </Form.Item>
+            ) : null
+          }
         </Form.Item>
         <Form.Item name="icon" label="图标">
           <Input placeholder="如 UserOutlined" />

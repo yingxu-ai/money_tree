@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "export:auth": "tsx --tsconfig tsconfig.scripts.json scripts/export-page-auth.ts"
   },
   "dependencies": {
     "@ant-design/icons": "^5.5.2",
@@ -23,6 +24,7 @@
     "@types/react": "^18.3.14",
     "@types/react-dom": "^18.3.2",
     "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.23.15",
     "typescript": "~5.6.3",
     "vite": "^6.0.3"
   }

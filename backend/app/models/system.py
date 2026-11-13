@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlmodel import Field, SQLModel
 
-from app.models.enums import UserStatus
+from app.models.enums import UserStatus, utc_now
 
 
 class SysDept(SQLModel, table=True):
@@ -19,8 +19,8 @@ class SysDept(SQLModel, table=True):
     leader: str | None = Field(default=None, max_length=64)
     phone: str | None = Field(default=None, max_length=32)
     tenant_id: int = Field(default=1, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     is_deleted: bool = Field(default=False)
 
 
@@ -33,8 +33,8 @@ class SysDictType(SQLModel, table=True):
     status: str = Field(default="active", max_length=32)
     description: str | None = Field(default=None, max_length=255)
     tenant_id: int = Field(default=1, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     is_deleted: bool = Field(default=False)
 
 
@@ -49,8 +49,8 @@ class SysDictItem(SQLModel, table=True):
     status: str = Field(default="active", max_length=32)
     remark: str | None = Field(default=None, max_length=255)
     tenant_id: int = Field(default=1, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     is_deleted: bool = Field(default=False)
 
 
@@ -68,8 +68,8 @@ class SysUser(SQLModel, table=True):
     dept_id: int | None = Field(default=None, foreign_key="sys_dept.id", index=True)
     tenant_id: int = Field(default=1, index=True)
     data_scope: str = Field(default="ALL", max_length=32)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     is_deleted: bool = Field(default=False)
 
 
@@ -82,8 +82,8 @@ class SysRole(SQLModel, table=True):
     status: str = Field(default="active", max_length=32)
     tenant_id: int = Field(default=1, index=True)
     data_scope: str = Field(default="ALL", max_length=32)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     is_deleted: bool = Field(default=False)
 
 
@@ -107,9 +107,11 @@ class SysMenu(SQLModel, table=True):
     sort: int = Field(default=0)
     visible: bool = Field(default=True)
     icon: str | None = Field(default=None, max_length=64)
+    # BUTTON 节点绑定的权限码；CATALOG/MENU 为空
+    permission_code: str | None = Field(default=None, max_length=128, index=True)
     tenant_id: int = Field(default=1, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     is_deleted: bool = Field(default=False)
 
 
@@ -148,7 +150,7 @@ class SysLoginLog(SQLModel, table=True):
     username: str = Field(max_length=64)
     ip: str | None = Field(default=None, max_length=64)
     result: str = Field(max_length=32)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class SysOperationLog(SQLModel, table=True):
@@ -161,4 +163,4 @@ class SysOperationLog(SQLModel, table=True):
     request: str | None = Field(default=None)
     result: str = Field(default="success", max_length=32)
     trace_id: str | None = Field(default=None, max_length=64)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)

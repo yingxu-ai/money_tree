@@ -1,7 +1,8 @@
 import { Table, Tag } from "antd";
-import WidgetShell from "@/widgets/WidgetShell";
 import { useWidgetData } from "@/hooks/useWidgetData";
 import type { WidgetProps } from "@/types/widget";
+import { formatDateTime } from "@/utils/datetime";
+import WidgetShell from "@/widgets/WidgetShell";
 
 export default function TableWidget({
   title = "明细",
@@ -33,7 +34,7 @@ export default function TableWidget({
         rowKey={(_, index) => String(index)}
         dataSource={rows.map((row, index) => ({
           key: index,
-          time: String(row[0]).replace("T", " ").slice(0, 16),
+          time: formatDateTime(String(row[0])),
           value: Number(row[1]),
         }))}
         columns={[

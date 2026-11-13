@@ -2,6 +2,8 @@ from datetime import datetime
 
 from sqlmodel import Field, SQLModel
 
+from app.models.enums import utc_now
+
 
 class SysConfig(SQLModel, table=True):
     __tablename__ = "sys_config"
@@ -15,7 +17,7 @@ class SysConfig(SQLModel, table=True):
     description: str | None = Field(default=None)
     version: int = Field(default=1)
     updated_by: int | None = Field(default=None)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=utc_now)
 
 
 class SysFile(SQLModel, table=True):
@@ -30,7 +32,7 @@ class SysFile(SQLModel, table=True):
     status: str = Field(default="active", max_length=32)
     tenant_id: int = Field(default=1, index=True)
     created_by: int | None = Field(default=None, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class SysTask(SQLModel, table=True):
@@ -47,5 +49,5 @@ class SysTask(SQLModel, table=True):
     trace_id: str | None = Field(default=None, max_length=64)
     idempotency_key: str | None = Field(default=None, max_length=128, index=True)
     created_by: int | None = Field(default=None, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
     finished_at: datetime | None = Field(default=None)

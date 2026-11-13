@@ -40,6 +40,11 @@ async def _ensure_sqlite_columns(conn) -> None:
     if columns and "avatar_url" not in columns:
         await conn.execute(text("ALTER TABLE sys_user ADD COLUMN avatar_url VARCHAR(255)"))
 
+    menu_result = await conn.execute(text("PRAGMA table_info(sys_menu)"))
+    menu_columns = {row[1] for row in menu_result.fetchall()}
+    if menu_columns and "permission_code" not in menu_columns:
+        await conn.execute(text("ALTER TABLE sys_menu ADD COLUMN permission_code VARCHAR(128)"))
+
 
 async def init_db() -> None:
     async with engine.begin() as conn:

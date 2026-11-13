@@ -12,6 +12,8 @@ import {
 } from "@/components/kit";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/DeptsPage.auth";
 import type { DeptItem } from "@/types";
 
 function toTableTree(items: DeptItem[]): DeptItem[] {
@@ -67,7 +69,7 @@ export default function DeptsPage() {
         extra={
           <AuthButton
             type="primary"
-            permission="dept:create"
+            permission={perm(pageAuth, "create")}
             onClick={() => {
               setEditing(null);
               form.resetFields();
@@ -99,7 +101,7 @@ export default function DeptsPage() {
             render: (_, record) => (
               <Space>
                 <EditAction
-                  permission="dept:update"
+                  permission={perm(pageAuth, "update")}
                   onClick={() => {
                     setEditing(record);
                     form.setFieldsValue({
@@ -115,7 +117,7 @@ export default function DeptsPage() {
                   }}
                 />
                 <DeleteAction
-                  permission="dept:delete"
+                  permission={perm(pageAuth, "delete")}
                   title="确认删除部门？"
                   content={`将删除「${record.name}」，有子部门或用户时无法删除。`}
                   onConfirm={async () => {

@@ -1,6 +1,6 @@
 """Demo 指标 Provider：内存可复现数据，正式版可替换为 DB/Redis/时序库。"""
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.providers.base import MetricProvider, MetricQuery, MetricResult
@@ -51,7 +51,7 @@ class DemoMetricProvider(MetricProvider):
     def _series(
         self, metric_code: str, start_time: str | None, end_time: str | None
     ) -> list[list[Any]]:
-        end = self._parse_time(end_time) or datetime.utcnow().replace(minute=0, second=0, microsecond=0)
+        end = self._parse_time(end_time) or datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
         start = self._parse_time(start_time) or (end - timedelta(hours=11))
         # 保证至少 12 个点（今日趋势）
         points = max(12, int((end - start).total_seconds() // 3600) + 1)

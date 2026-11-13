@@ -9,8 +9,10 @@ import {
   PageHeader,
   SearchBar,
 } from "@/components/kit";
+import { perm } from "@/auth/types";
 import { usePagination } from "@/hooks/usePagination";
 import { useRequest } from "@/hooks/useRequest";
+import { pageAuth } from "@/pages/system/FilesPage.auth";
 
 function formatSize(size: number) {
   if (size < 1024) return `${size} B`;
@@ -52,7 +54,7 @@ export default function FilesPage() {
           setKeyword(v);
           setPage(1);
         }}
-        extra={<FileUploadButton onUploaded={reload} />}
+        extra={<FileUploadButton permission={perm(pageAuth, "upload")} onUploaded={reload} />}
       />
 
       <DataTable<FileItem>
@@ -75,9 +77,13 @@ export default function FilesPage() {
             width: 180,
             render: (_, record) => (
               <Space>
-                <FileDownloadButton fileId={record.id} filename={record.original_name} />
+                <FileDownloadButton
+                  fileId={record.id}
+                  filename={record.original_name}
+                  permission={perm(pageAuth, "view")}
+                />
                 <DeleteAction
-                  permission="file:delete"
+                  permission={perm(pageAuth, "delete")}
                   title="确认删除文件？"
                   content={`将删除「${record.original_name}」。`}
                   successMessage="已删除"

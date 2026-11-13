@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import { fetchDashboards } from "@/api/system";
 import { EmptyState, PageHeader, SearchBar, StatusTag } from "@/components/kit";
 import type { DashboardItem } from "@/types";
+import { formatDateTime } from "@/utils/datetime";
 
 const statusLabel: Record<string, string> = {
   online: "已发布",
@@ -75,7 +76,7 @@ export default function DashboardListPage() {
                     {item.description || "暂无描述"}
                   </Typography.Paragraph>
                   <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    更新于 {item.updated_at?.replace("T", " ").slice(0, 19)}
+                    更新于 {formatDateTime(item.updated_at)}
                   </Typography.Text>
                 </Card>
               </Link>

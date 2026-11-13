@@ -99,6 +99,7 @@ export interface MenuItem {
   sort: number;
   visible: boolean;
   icon: string | null;
+  permission_code?: string | null;
   children?: MenuItem[];
 }
 

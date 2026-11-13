@@ -2,6 +2,7 @@ import axios from "axios";
 import type { ApiResponse } from "@/types";
 import { ApiError } from "@/api/errors";
 import { ErrorCode } from "@/config/errorCodes";
+import { normalizeDateTimesDeep } from "@/utils/datetime";
 import { clearTokens, getAccessToken } from "@/utils/tokenStorage";
 
 const http = axios.create({
@@ -47,24 +48,28 @@ http.interceptors.response.use(
   }
 );
 
+function unwrapData<T>(data: T | undefined): T {
+  return normalizeDateTimesDeep(data as T);
+}
+
 export async function getData<T>(url: string, params?: Record<string, unknown>): Promise<T> {
   const res = await http.get<ApiResponse<T>>(url, { params });
-  return res.data.data as T;
+  return unwrapData(res.data.data as T);
 }
 
 export async function postData<T>(url: string, data?: unknown): Promise<T> {
   const res = await http.post<ApiResponse<T>>(url, data);
-  return res.data.data as T;
+  return unwrapData(res.data.data as T);
 }
 
 export async function putData<T>(url: string, data?: unknown): Promise<T> {
   const res = await http.put<ApiResponse<T>>(url, data);
-  return res.data.data as T;
+  return unwrapData(res.data.data as T);
 }
 
 export async function deleteData<T>(url: string): Promise<T> {
   const res = await http.delete<ApiResponse<T>>(url);
-  return res.data.data as T;
+  return unwrapData(res.data.data as T);
 }
 
 export default http;

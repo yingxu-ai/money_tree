@@ -12,6 +12,8 @@ import {
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
 import { useAppConfigStore } from "@/stores/appConfigStore";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/ConfigsPage.auth";
 import type { ConfigItem } from "@/types";
 
 const BRANDING_KEYS = new Set([
@@ -61,6 +63,7 @@ export default function ConfigsPage() {
         extra={
           <AuthButton
             type="primary"
+            permission={perm(pageAuth, "create")}
             onClick={() => {
               setEditing(null);
               form.resetFields();
@@ -89,6 +92,7 @@ export default function ConfigsPage() {
             render: (_, record) => (
               <Space>
                 <EditAction
+                  permission={perm(pageAuth, "update")}
                   onClick={() => {
                     setEditing(record);
                     form.setFieldsValue({
@@ -103,6 +107,7 @@ export default function ConfigsPage() {
                   }}
                 />
                 <DeleteAction
+                  permission={perm(pageAuth, "delete")}
                   title="确认删除配置？"
                   content={`将删除「${record.config_key}」。品牌类配置删除后会回退到环境变量默认值。`}
                   onConfirm={async () => {

@@ -20,6 +20,8 @@ import {
   StatusTag,
   notifySuccess,
 } from "@/components/kit";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/DictsPage.auth";
 import type { DictItemRow, DictTypeItem } from "@/types";
 
 export default function DictsPage() {
@@ -85,7 +87,7 @@ export default function DictsPage() {
           <div style={{ marginBottom: 12 }}>
             <AuthButton
               type="primary"
-              permission="dict:create"
+              permission={perm(pageAuth, "type.create")}
               onClick={() => {
                 setEditingType(null);
                 typeForm.resetFields();
@@ -118,7 +120,7 @@ export default function DictsPage() {
                 render: (_, record) => (
                   <Space>
                     <EditAction
-                      permission="dict:update"
+                      permission={perm(pageAuth, "type.update")}
                       stopPropagation
                       onClick={() => {
                         setEditingType(record);
@@ -127,7 +129,7 @@ export default function DictsPage() {
                       }}
                     />
                     <DeleteAction
-                      permission="dict:delete"
+                      permission={perm(pageAuth, "type.delete")}
                       stopPropagation
                       title="确认删除字典类型？"
                       content={`将删除「${record.name}」，请先清空字典项。`}
@@ -149,7 +151,7 @@ export default function DictsPage() {
           <div style={{ marginBottom: 12 }}>
             <AuthButton
               type="primary"
-              permission="dict:create"
+              permission={perm(pageAuth, "item.create")}
               disabled={selectedTypeId == null}
               onClick={() => {
                 setEditingItem(null);
@@ -177,7 +179,7 @@ export default function DictsPage() {
                 render: (_, record) => (
                   <Space>
                     <EditAction
-                      permission="dict:update"
+                      permission={perm(pageAuth, "item.update")}
                       onClick={() => {
                         setEditingItem(record);
                         itemForm.setFieldsValue(record);
@@ -185,7 +187,7 @@ export default function DictsPage() {
                       }}
                     />
                     <DeleteAction
-                      permission="dict:delete"
+                      permission={perm(pageAuth, "item.delete")}
                       title="确认删除字典项？"
                       content={`将删除「${record.label}」。`}
                       onConfirm={async () => {

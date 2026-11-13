@@ -14,6 +14,8 @@ import {
 } from "@/components/kit";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/UsersPage.auth";
 import type { RoleItem, UserItem } from "@/types";
 
 export default function UsersPage() {
@@ -62,7 +64,7 @@ export default function UsersPage() {
         extra={
           <AuthButton
             type="primary"
-            permission="user:create"
+            permission={perm(pageAuth, "create")}
             onClick={() => {
               setEditing(null);
               form.resetFields();
@@ -105,7 +107,7 @@ export default function UsersPage() {
             render: (_, record) => (
               <Space>
                 <EditAction
-                  permission="user:update"
+                  permission={perm(pageAuth, "update")}
                   onClick={() => {
                     setEditing(record);
                     form.setFieldsValue({
@@ -120,7 +122,7 @@ export default function UsersPage() {
                   }}
                 />
                 <DeleteAction
-                  permission="user:delete"
+                  permission={perm(pageAuth, "delete")}
                   title="确认删除账号？"
                   content={`将删除账号「${record.username}」。`}
                   onConfirm={async () => {

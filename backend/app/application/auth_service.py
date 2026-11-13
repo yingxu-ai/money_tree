@@ -117,7 +117,11 @@ class AuthService:
             .where(SysMenu.is_deleted.is_(False), SysMenu.visible.is_(True))
             .order_by(SysMenu.sort, SysMenu.id)
         )
-        menus = [m for m in menus_result.scalars().all() if m.id in allowed_menu_ids]
+        menus = [
+            m
+            for m in menus_result.scalars().all()
+            if m.id in allowed_menu_ids and m.type != "BUTTON"
+        ]
 
         perm_map = await self._menu_permissions(allowed_menu_ids)
         return self._build_menu_tree(menus, perm_map)

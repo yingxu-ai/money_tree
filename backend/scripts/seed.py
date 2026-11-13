@@ -39,16 +39,25 @@ PERMISSIONS = [
     ("user:update", "更新用户", "user", "update"),
     ("user:delete", "删除用户", "user", "delete"),
     ("role:view", "查看角色", "role", "view"),
-    ("role:assign", "分配角色", "role", "assign"),
+    ("role:create", "新建角色", "role", "create"),
+    ("role:update", "编辑角色", "role", "update"),
+    ("role:delete", "删除角色", "role", "delete"),
     ("menu:view", "查看菜单", "menu", "view"),
+    ("menu:create", "创建菜单", "menu", "create"),
+    ("menu:update", "更新菜单", "menu", "update"),
+    ("menu:delete", "删除菜单", "menu", "delete"),
     ("dept:view", "查看部门", "dept", "view"),
     ("dept:create", "创建部门", "dept", "create"),
     ("dept:update", "更新部门", "dept", "update"),
     ("dept:delete", "删除部门", "dept", "delete"),
-    ("dict:view", "查看字典", "dict", "view"),
-    ("dict:create", "创建字典", "dict", "create"),
-    ("dict:update", "更新字典", "dict", "update"),
-    ("dict:delete", "删除字典", "dict", "delete"),
+    ("dict:type:view", "查看字典类型", "dict_type", "view"),
+    ("dict:type:create", "新建字典类型", "dict_type", "create"),
+    ("dict:type:update", "编辑字典类型", "dict_type", "update"),
+    ("dict:type:delete", "删除字典类型", "dict_type", "delete"),
+    ("dict:item:view", "查看字典项", "dict_item", "view"),
+    ("dict:item:create", "新建字典项", "dict_item", "create"),
+    ("dict:item:update", "编辑字典项", "dict_item", "update"),
+    ("dict:item:delete", "删除字典项", "dict_item", "delete"),
     ("dashboard:view", "查看驾驶舱", "dashboard", "view"),
     ("dashboard:create", "创建驾驶舱", "dashboard", "create"),
     ("dashboard:update", "更新驾驶舱", "dashboard", "update"),
@@ -61,26 +70,31 @@ PERMISSIONS = [
     ("file:view", "查看文件", "file", "view"),
     ("file:upload", "上传文件", "file", "upload"),
     ("file:delete", "删除文件", "file", "delete"),
-    ("audit:view", "查看审计", "audit", "view"),
+    ("audit:operation:view", "查看操作审计", "audit_operation", "view"),
+    ("audit:login:view", "查看登录审计", "audit_login", "view"),
+    ("config:view", "查看配置", "config", "view"),
+    ("config:create", "新建配置", "config", "create"),
+    ("config:update", "更新配置", "config", "update"),
+    ("config:delete", "删除配置", "config", "delete"),
 ]
 
+# 仅目录/菜单；页面按钮由 frontend pageAuth → export:auth → sync_page_auth 同步
+# (id, parent_id, name, path, component, type, sort, icon, permission_code)
 MENUS = [
-    # (id, parent_id, name, path, component, type, sort, icon)
-    (1, None, "系统管理", None, None, "CATALOG", 100, "SettingOutlined"),
-    (2, 1, "账号管理", "/system/users", "system/Users", "MENU", 1, "UserOutlined"),
-    (3, 1, "角色管理", "/system/roles", "system/Roles", "MENU", 2, "TeamOutlined"),
-    (4, 1, "菜单管理", "/system/menus", "system/Menus", "MENU", 3, "MenuOutlined"),
-    (5, None, "驾驶舱", "/dashboards", "dashboard-list/DashboardList", "MENU", 10, "DashboardOutlined"),
-    (6, None, "AI 助手", "/ai-assistant", "ai-assistant/Assistant", "MENU", 20, "RobotOutlined"),
-    (7, None, "配置中心", "/configs", "system/Configs", "MENU", 30, "ControlOutlined"),
-    (8, None, "文件中心", "/files", "system/Files", "MENU", 40, "FolderOutlined"),
-    (9, 1, "审计日志", "/system/audit", "system/Audit", "MENU", 4, "FileSearchOutlined"),
-    (10, 1, "部门管理", "/system/depts", "system/Depts", "MENU", 5, "ApartmentOutlined"),
-    (11, 1, "字典管理", "/system/dicts", "system/Dicts", "MENU", 6, "BookOutlined"),
-    # Demo 范本（复制用，非业务）
-    (12, None, "Demo 范本", None, None, "CATALOG", 50, "AppstoreOutlined"),
-    (13, 12, "总览范本", "/demo/overview", "demo/OverviewTemplate", "MENU", 1, "FundOutlined"),
-    (14, 12, "查询表范本", "/demo/query-table", "demo/QueryTableTemplate", "MENU", 2, "TableOutlined"),
+    (1, None, "系统管理", None, None, "CATALOG", 100, "SettingOutlined", None),
+    (2, 1, "账号管理", "/system/users", "system/Users", "MENU", 1, "UserOutlined", None),
+    (3, 1, "角色管理", "/system/roles", "system/Roles", "MENU", 2, "TeamOutlined", None),
+    (4, 1, "菜单管理", "/system/menus", "system/Menus", "MENU", 3, "MenuOutlined", None),
+    (5, None, "驾驶舱", "/dashboards", "dashboard-list/DashboardList", "MENU", 10, "DashboardOutlined", None),
+    (6, None, "AI 助手", "/ai-assistant", "ai-assistant/Assistant", "MENU", 20, "RobotOutlined", None),
+    (7, None, "配置中心", "/configs", "system/Configs", "MENU", 30, "ControlOutlined", None),
+    (8, None, "文件中心", "/files", "system/Files", "MENU", 40, "FolderOutlined", None),
+    (9, 1, "审计日志", "/system/audit", "system/Audit", "MENU", 4, "FileSearchOutlined", None),
+    (10, 1, "部门管理", "/system/depts", "system/Depts", "MENU", 5, "ApartmentOutlined", None),
+    (11, 1, "字典管理", "/system/dicts", "system/Dicts", "MENU", 6, "BookOutlined", None),
+    (12, None, "Demo 范本", None, None, "CATALOG", 50, "AppstoreOutlined", None),
+    (13, 12, "总览范本", "/demo/overview", "demo/OverviewTemplate", "MENU", 1, "FundOutlined", None),
+    (14, 12, "查询表范本", "/demo/query-table", "demo/QueryTableTemplate", "MENU", 2, "TableOutlined", None),
 ]
 
 # 示例部门树（固定 id，便于挂用户）
@@ -413,10 +427,12 @@ async def _sync_menus_and_permissions(session) -> None:
             if linked is None:
                 session.add(SysRolePermission(role_id=admin_role.id, permission_id=exists.id))
 
-    for mid, parent_id, name, path, component, mtype, sort, icon in MENUS:
+    for mid, parent_id, name, path, component, mtype, sort, icon, permission_code in MENUS:
         exists = (
             await session.execute(select(SysMenu).where(SysMenu.id == mid))
         ).scalar_one_or_none()
+        # BUTTON 不进侧栏导航
+        visible = mtype != "BUTTON"
         if exists is None:
             menu = SysMenu(
                 id=mid,
@@ -427,6 +443,8 @@ async def _sync_menus_and_permissions(session) -> None:
                 type=mtype,
                 sort=sort,
                 icon=icon,
+                visible=visible,
+                permission_code=permission_code,
             )
             session.add(menu)
             await session.flush()
@@ -439,7 +457,8 @@ async def _sync_menus_and_permissions(session) -> None:
             exists.icon = icon
             exists.sort = sort
             exists.type = mtype
-            exists.visible = True
+            exists.visible = visible
+            exists.permission_code = permission_code
             exists.is_deleted = False
             linked = (
                 await session.execute(
@@ -463,6 +482,9 @@ async def seed() -> None:
             await _sync_menus_and_permissions(session)
             await _sync_depts_and_dicts(session)
             await _sync_org_scope_demo(session)
+            from scripts.sync_page_auth import sync_page_auth
+
+            await sync_page_auth(session)
             admin = (
                 await session.execute(
                     select(SysUser).where(SysUser.username == settings.default_admin_username)
@@ -471,7 +493,7 @@ async def seed() -> None:
             if admin and admin.dept_id is None:
                 admin.dept_id = 1
             await session.commit()
-            print("种子数据已存在，已同步品牌配置、演示驾驶舱、菜单权限、部门与字典、组织范围演示账号")
+            print("种子数据已存在，已同步品牌配置、演示驾驶舱、菜单、pageAuth 按钮、部门与字典、组织范围演示账号")
             return
 
         permissions: list[SysPermission] = []
@@ -487,7 +509,7 @@ async def seed() -> None:
         await session.flush()
 
         menus: list[SysMenu] = []
-        for mid, parent_id, name, path, component, mtype, sort, icon in MENUS:
+        for mid, parent_id, name, path, component, mtype, sort, icon, permission_code in MENUS:
             menu = SysMenu(
                 id=mid,
                 parent_id=parent_id,
@@ -497,6 +519,8 @@ async def seed() -> None:
                 type=mtype,
                 sort=sort,
                 icon=icon,
+                visible=mtype != "BUTTON",
+                permission_code=permission_code,
             )
             session.add(menu)
             menus.append(menu)
@@ -586,6 +610,10 @@ async def seed() -> None:
                 description="驾驶舱默认刷新间隔（秒）",
             )
         )
+
+        from scripts.sync_page_auth import sync_page_auth
+
+        await sync_page_auth(session)
 
         await session.commit()
         print(f"种子数据初始化完成。管理员: {settings.default_admin_username} / {settings.default_admin_password}")

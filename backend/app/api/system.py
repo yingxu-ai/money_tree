@@ -83,7 +83,7 @@ async def list_roles(request: Request, session: AsyncSession = Depends(get_sessi
     return success(await service.list_roles(), trace_id=getattr(request.state, "trace_id", ""))
 
 
-@roles_router.post("", dependencies=[Depends(require_permission("role:assign"))])
+@roles_router.post("", dependencies=[Depends(require_permission("role:create"))])
 async def create_role(
     payload: RoleCreate,
     request: Request,
@@ -93,7 +93,7 @@ async def create_role(
     return success(await service.create_role(payload), trace_id=getattr(request.state, "trace_id", ""))
 
 
-@roles_router.put("/{role_id}", dependencies=[Depends(require_permission("role:assign"))])
+@roles_router.put("/{role_id}", dependencies=[Depends(require_permission("role:update"))])
 async def update_role(
     role_id: int,
     payload: RoleUpdate,
@@ -107,7 +107,7 @@ async def update_role(
     )
 
 
-@roles_router.delete("/{role_id}", dependencies=[Depends(require_permission("role:assign"))])
+@roles_router.delete("/{role_id}", dependencies=[Depends(require_permission("role:delete"))])
 async def delete_role(
     role_id: int,
     request: Request,
@@ -124,7 +124,7 @@ async def list_menus(request: Request, session: AsyncSession = Depends(get_sessi
     return success(await service.list_menus(), trace_id=getattr(request.state, "trace_id", ""))
 
 
-@menus_router.post("", dependencies=[Depends(require_permission("menu:view"))])
+@menus_router.post("", dependencies=[Depends(require_permission("menu:create"))])
 async def create_menu(
     payload: MenuCreate,
     request: Request,
@@ -134,7 +134,7 @@ async def create_menu(
     return success(await service.create_menu(payload), trace_id=getattr(request.state, "trace_id", ""))
 
 
-@menus_router.put("/{menu_id}", dependencies=[Depends(require_permission("menu:view"))])
+@menus_router.put("/{menu_id}", dependencies=[Depends(require_permission("menu:update"))])
 async def update_menu(
     menu_id: int,
     payload: MenuUpdate,
@@ -148,7 +148,7 @@ async def update_menu(
     )
 
 
-@menus_router.delete("/{menu_id}", dependencies=[Depends(require_permission("menu:view"))])
+@menus_router.delete("/{menu_id}", dependencies=[Depends(require_permission("menu:delete"))])
 async def delete_menu(
     menu_id: int,
     request: Request,
@@ -212,12 +212,12 @@ async def delete_dept(
     return success(None, trace_id=getattr(request.state, "trace_id", ""))
 
 
-@dicts_router.get("/types", dependencies=[Depends(require_permission("dict:view"))])
+@dicts_router.get("/types", dependencies=[Depends(require_permission("dict:type:view"))])
 async def list_dict_types(request: Request, session: AsyncSession = Depends(get_session)):
     return success(await DictService(session).list_types(), trace_id=getattr(request.state, "trace_id", ""))
 
 
-@dicts_router.post("/types", dependencies=[Depends(require_permission("dict:create"))])
+@dicts_router.post("/types", dependencies=[Depends(require_permission("dict:type:create"))])
 async def create_dict_type(
     payload: DictTypeCreate,
     request: Request,
@@ -229,7 +229,7 @@ async def create_dict_type(
     )
 
 
-@dicts_router.put("/types/{type_id}", dependencies=[Depends(require_permission("dict:update"))])
+@dicts_router.put("/types/{type_id}", dependencies=[Depends(require_permission("dict:type:update"))])
 async def update_dict_type(
     type_id: int,
     payload: DictTypeUpdate,
@@ -242,7 +242,7 @@ async def update_dict_type(
     )
 
 
-@dicts_router.delete("/types/{type_id}", dependencies=[Depends(require_permission("dict:delete"))])
+@dicts_router.delete("/types/{type_id}", dependencies=[Depends(require_permission("dict:type:delete"))])
 async def delete_dict_type(
     type_id: int,
     request: Request,
@@ -252,20 +252,22 @@ async def delete_dict_type(
     return success(None, trace_id=getattr(request.state, "trace_id", ""))
 
 
-@dicts_router.get("/items", dependencies=[Depends(require_permission("dict:view"))])
+@dicts_router.get("/items")
 async def list_dict_items(
     request: Request,
     type_id: int | None = Query(None),
     type_code: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
+    _current: CurrentUser = Depends(get_current_user),
 ):
+    """字典项只读：登录即可（StatusTag/DictSelect）；管理页写操作走 item:*。"""
     return success(
         await DictService(session).list_items(type_id=type_id, type_code=type_code),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
 
-@dicts_router.post("/items", dependencies=[Depends(require_permission("dict:create"))])
+@dicts_router.post("/items", dependencies=[Depends(require_permission("dict:item:create"))])
 async def create_dict_item(
     payload: DictItemCreate,
     request: Request,
@@ -277,7 +279,7 @@ async def create_dict_item(
     )
 
 
-@dicts_router.put("/items/{item_id}", dependencies=[Depends(require_permission("dict:update"))])
+@dicts_router.put("/items/{item_id}", dependencies=[Depends(require_permission("dict:item:update"))])
 async def update_dict_item(
     item_id: int,
     payload: DictItemUpdate,
@@ -290,7 +292,7 @@ async def update_dict_item(
     )
 
 
-@dicts_router.delete("/items/{item_id}", dependencies=[Depends(require_permission("dict:delete"))])
+@dicts_router.delete("/items/{item_id}", dependencies=[Depends(require_permission("dict:item:delete"))])
 async def delete_dict_item(
     item_id: int,
     request: Request,

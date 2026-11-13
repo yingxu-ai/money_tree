@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
 from app.models.dashboard import Dashboard, DashboardLayout, DashboardWidget
+from app.models.enums import utc_now
 
 
 class DashboardService:
@@ -71,7 +72,7 @@ class DashboardService:
         for key in ("name", "type", "description", "cover_url", "status"):
             if key in data and data[key] is not None:
                 setattr(dashboard, key, data[key])
-        dashboard.updated_at = datetime.utcnow()
+        dashboard.updated_at = utc_now()
         return self._serialize(dashboard)
 
     async def save_layout(self, dashboard_id: int, layout: dict, widgets: list[dict]) -> dict:
