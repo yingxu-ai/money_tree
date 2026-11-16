@@ -33,13 +33,6 @@ class DeptOut(BaseModel):
     children: list["DeptOut"] = Field(default_factory=list)
 
 
-class DictTypeCreate(BaseModel):
-    code: str = Field(min_length=1, max_length=64)
-    name: str = Field(min_length=1, max_length=128)
-    status: str = "active"
-    description: str | None = None
-
-
 class DictTypeUpdate(BaseModel):
     name: str | None = None
     status: str | None = None
@@ -54,18 +47,10 @@ class DictTypeOut(BaseModel):
     description: str | None
 
 
-class DictItemCreate(BaseModel):
-    type_id: int
-    label: str = Field(min_length=1, max_length=128)
-    value: str = Field(min_length=1, max_length=128)
-    sort: int = 0
-    status: str = "active"
-    remark: str | None = None
-
-
 class DictItemUpdate(BaseModel):
+    """存储值 value 不可改，仅允许改展示相关字段。"""
+
     label: str | None = None
-    value: str | None = None
     sort: int | None = None
     status: str | None = None
     remark: str | None = None

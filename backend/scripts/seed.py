@@ -51,13 +51,9 @@ PERMISSIONS = [
     ("dept:update", "更新部门", "dept", "update"),
     ("dept:delete", "删除部门", "dept", "delete"),
     ("dict:type:view", "查看字典类型", "dict_type", "view"),
-    ("dict:type:create", "新建字典类型", "dict_type", "create"),
     ("dict:type:update", "编辑字典类型", "dict_type", "update"),
-    ("dict:type:delete", "删除字典类型", "dict_type", "delete"),
     ("dict:item:view", "查看字典项", "dict_item", "view"),
-    ("dict:item:create", "新建字典项", "dict_item", "create"),
     ("dict:item:update", "编辑字典项", "dict_item", "update"),
-    ("dict:item:delete", "删除字典项", "dict_item", "delete"),
     ("dashboard:view", "查看驾驶舱", "dashboard", "view"),
     # 下列接口权限暂无对应页面按钮，仅供 API；菜单 BUTTON 以 pageAuth 为准
     ("dashboard:create", "创建驾驶舱", "dashboard", "create"),

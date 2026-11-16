@@ -3,19 +3,13 @@ import { Card, Form, Input, InputNumber, Select, Space, Tree, Typography } from 
 import type { DataNode } from "antd/es/tree";
 import { useEffect, useMemo, useState } from "react";
 import {
-  createDictItem,
-  createDictType,
-  deleteDictItem,
-  deleteDictType,
   fetchDictItems,
   fetchDictTypes,
   updateDictItem,
   updateDictType,
 } from "@/api/system";
 import {
-  AuthButton,
   DataTable,
-  DeleteAction,
   EditAction,
   EmptyState,
   FormModal,
@@ -128,26 +122,12 @@ export default function DictsPage() {
     <div>
       <PageHeader
         title="字典管理"
-        subtitle="左侧选类型，右侧维护该类型下的选项（如启用/禁用）"
+        subtitle="左侧选类型，右侧可改显示名称等；选项由代码种子维护，不可新增/删除"
       />
       <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 16, minHeight: 480 }}>
         <Card
           size="small"
           title="字典类型"
-          extra={
-            <AuthButton
-              type="link"
-              size="small"
-              permission={perm(pageAuth, "type.create")}
-              onClick={() => {
-                setEditingType(null);
-                typeForm.resetFields();
-                setTypeOpen(true);
-              }}
-            >
-              新增
-            </AuthButton>
-          }
           styles={{ body: { padding: 12, minHeight: 400 } }}
         >
           {!canViewType ? (
@@ -155,7 +135,7 @@ export default function DictsPage() {
           ) : loading ? (
             <EmptyState description="加载中…" />
           ) : types.length === 0 ? (
-            <EmptyState description="暂无类型，请先新增" />
+            <EmptyState description="暂无类型" />
           ) : (
             <>
               <Tree
@@ -177,18 +157,6 @@ export default function DictsPage() {
                       setTypeOpen(true);
                     }}
                   />
-                  <DeleteAction
-                    permission={perm(pageAuth, "type.delete")}
-                    title="确认删除字典类型？"
-                    content={`将删除「${selectedType.name}」，请先清空字典项。`}
-                    onConfirm={async () => {
-                      await deleteDictType(selectedType.id);
-                      setSelectedTypeId(null);
-                      await loadTypes();
-                    }}
-                  >
-                    删类型
-                  </DeleteAction>
                 </Space>
               )}
             </>
@@ -204,23 +172,9 @@ export default function DictsPage() {
           }
           extra={
             selectedType ? (
-              <Space>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  编码 {selectedType.code}
-                </Typography.Text>
-                <AuthButton
-                  type="primary"
-                  size="small"
-                  permission={perm(pageAuth, "item.create")}
-                  onClick={() => {
-                    setEditingItem(null);
-                    itemForm.resetFields();
-                    setItemOpen(true);
-                  }}
-                >
-                  新增选项
-                </AuthButton>
-              </Space>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                编码 {selectedType.code}
+              </Typography.Text>
             ) : null
           }
           styles={{ body: { padding: 12, minHeight: 400 } }}
@@ -234,7 +188,7 @@ export default function DictsPage() {
               rowKey="id"
               loading={itemsLoading}
               dataSource={items}
-              emptyText="该类型下暂无选项，可点击右上角新增"
+              emptyText="该类型下暂无选项"
               columns={[
                 { title: "显示名称", dataIndex: "label" },
                 { title: "存储值", dataIndex: "value" },
@@ -247,27 +201,16 @@ export default function DictsPage() {
                 },
                 {
                   title: "操作",
-                  width: 140,
+                  width: 100,
                   render: (_, record) => (
-                    <Space>
-                      <EditAction
-                        permission={perm(pageAuth, "item.update")}
-                        onClick={() => {
-                          setEditingItem(record);
-                          itemForm.setFieldsValue(record);
-                          setItemOpen(true);
-                        }}
-                      />
-                      <DeleteAction
-                        permission={perm(pageAuth, "item.delete")}
-                        title="确认删除字典项？"
-                        content={`将删除「${record.label}」。`}
-                        onConfirm={async () => {
-                          await deleteDictItem(record.id);
-                          await loadItems(selectedTypeId);
-                        }}
-                      />
-                    </Space>
+                    <EditAction
+                      permission={perm(pageAuth, "item.update")}
+                      onClick={() => {
+                        setEditingItem(record);
+                        itemForm.setFieldsValue(record);
+                        setItemOpen(true);
+                      }}
+                    />
                   ),
                 },
               ]}
@@ -277,33 +220,22 @@ export default function DictsPage() {
       </div>
 
       <FormModal
-        title={editingType ? "编辑字典类型" : "新增字典类型"}
+        title="编辑字典类型"
         open={typeOpen}
         form={typeForm}
         onCancel={closeType}
         onOk={async () => {
+          if (!editingType) return;
           const values = await typeForm.validateFields();
-          if (editingType) {
-            await updateDictType(editingType.id, values);
-            notifySuccess("更新成功");
-          } else {
-            await createDictType(values);
-            notifySuccess("创建成功");
-          }
+          await updateDictType(editingType.id, values);
+          notifySuccess("更新成功");
           closeType();
           await loadTypes();
         }}
       >
-        {!editingType && (
-          <Form.Item
-            name="code"
-            label="编码"
-            rules={[{ required: true }]}
-            extra="程序引用用，如 user_status，创建后一般不改"
-          >
-            <Input placeholder="例如 user_status" />
-          </Form.Item>
-        )}
+        <Form.Item label="编码">
+          <Input value={editingType?.code} disabled />
+        </Form.Item>
         <Form.Item name="name" label="名称" rules={[{ required: true }]}>
           <Input placeholder="例如 用户状态" />
         </Form.Item>
@@ -321,19 +253,16 @@ export default function DictsPage() {
       </FormModal>
 
       <FormModal
-        title={editingItem ? "编辑字典项" : `新增选项${selectedType ? ` · ${selectedType.name}` : ""}`}
+        title={`编辑选项${selectedType ? ` · ${selectedType.name}` : ""}`}
         open={itemOpen}
         form={itemForm}
         onCancel={closeItem}
         onOk={async () => {
+          if (!editingItem) return;
           const values = await itemForm.validateFields();
-          if (editingItem) {
-            await updateDictItem(editingItem.id, values);
-            notifySuccess("更新成功");
-          } else {
-            await createDictItem({ ...values, type_id: selectedTypeId });
-            notifySuccess("创建成功");
-          }
+          const { value: _value, ...payload } = values;
+          await updateDictItem(editingItem.id, payload);
+          notifySuccess("更新成功");
           closeItem();
           await loadItems(selectedTypeId);
         }}
@@ -341,8 +270,12 @@ export default function DictsPage() {
         <Form.Item name="label" label="显示名称" rules={[{ required: true }]} extra="界面上给人看的文字">
           <Input placeholder="例如 启用" />
         </Form.Item>
-        <Form.Item name="value" label="存储值" rules={[{ required: true }]} extra="写入数据库的值，如 active">
-          <Input placeholder="例如 active" />
+        <Form.Item
+          name="value"
+          label="存储值"
+          extra="写入数据库的值，由代码维护，不可修改"
+        >
+          <Input disabled />
         </Form.Item>
         <Form.Item name="sort" label="排序" initialValue={0}>
           <InputNumber style={{ width: "100%" }} />
