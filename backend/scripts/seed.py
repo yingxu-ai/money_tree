@@ -59,10 +59,10 @@ PERMISSIONS = [
     ("dict:item:update", "编辑字典项", "dict_item", "update"),
     ("dict:item:delete", "删除字典项", "dict_item", "delete"),
     ("dashboard:view", "查看驾驶舱", "dashboard", "view"),
+    # 下列接口权限暂无对应页面按钮，仅供 API；菜单 BUTTON 以 pageAuth 为准
     ("dashboard:create", "创建驾驶舱", "dashboard", "create"),
     ("dashboard:update", "更新驾驶舱", "dashboard", "update"),
     ("dashboard:delete", "删除驾驶舱", "dashboard", "delete"),
-    ("dashboard:export", "导出驾驶舱", "dashboard", "export"),
     ("tool:execute", "执行 Tool", "tool", "execute"),
     ("tool:execute:query_metric", "执行指标查询", "tool", "execute"),
     ("skill:execute", "执行 Skill", "skill", "execute"),
