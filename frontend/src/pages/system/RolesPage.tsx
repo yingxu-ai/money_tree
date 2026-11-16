@@ -7,6 +7,7 @@ import {
   DataTable,
   DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
@@ -15,6 +16,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/system/RolesPage.auth";
+import { usePermission } from "@/permissions";
 import type { MenuItem, RoleItem } from "@/types";
 
 const TYPE_COLOR: Record<string, string> = {
@@ -51,12 +53,14 @@ function toPermissionTree(items: MenuItem[]): DataNode[] {
 }
 
 export default function RolesPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<RoleItem | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<number[]>([]);
   const [form] = Form.useForm();
 
-  const { data: roles = [], loading, refresh } = useRequest(fetchRoles);
+  const { data: roles = [], loading, refresh } = useRequest(fetchRoles, { immediate: canView });
   const { data: menus = [], refresh: refreshMenus } = useRequest(fetchMenus);
 
   const treeData = useMemo(() => toPermissionTree(menus), [menus]);
@@ -114,6 +118,9 @@ export default function RolesPage() {
           </AuthButton>
         }
       />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
       <DataTable<RoleItem>
         rowKey="id"
         loading={loading}
@@ -146,6 +153,7 @@ export default function RolesPage() {
           },
         ]}
       />
+      )}
 
       <FormModal
         title={editing ? "编辑角色" : "新增角色"}

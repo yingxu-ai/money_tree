@@ -15,7 +15,7 @@ export interface FileUploadButtonProps {
 }
 
 export default function FileUploadButton({
-  permission = "file:upload",
+  permission,
   buttonProps,
   children = "上传文件",
   accept,
@@ -34,13 +34,13 @@ export default function FileUploadButton({
     }
   };
 
-  return (
-    <Permission code={permission}>
-      <Upload showUploadList={false} customRequest={customRequest} accept={accept} multiple={multiple}>
-        <Button type="primary" icon={<UploadOutlined />} {...buttonProps}>
-          {children}
-        </Button>
-      </Upload>
-    </Permission>
+  const upload = (
+    <Upload showUploadList={false} customRequest={customRequest} accept={accept} multiple={multiple}>
+      <Button type="primary" icon={<UploadOutlined />} {...buttonProps}>
+        {children}
+      </Button>
+    </Upload>
   );
+  if (!permission) return upload;
+  return <Permission code={permission}>{upload}</Permission>;
 }

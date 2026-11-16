@@ -6,6 +6,7 @@ import {
   DataTable,
   DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
 } from "@/components/kit";
@@ -13,6 +14,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/system/MenusPage.auth";
+import { usePermission } from "@/permissions";
 import type { MenuItem } from "@/types";
 
 function toTableTree(items: MenuItem[]): MenuItem[] {
@@ -33,11 +35,13 @@ function toTreeOptions(
 }
 
 export default function MenusPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<MenuItem | null>(null);
   const [form] = Form.useForm();
 
-  const { data: menus = [], loading, refresh } = useRequest(fetchMenus);
+  const { data: menus = [], loading, refresh } = useRequest(fetchMenus, { immediate: canView });
   const tableData = useMemo(() => toTableTree(menus), [menus]);
   const treeOptions = useMemo(() => toTreeOptions(menus), [menus]);
 
@@ -80,6 +84,9 @@ export default function MenusPage() {
           </AuthButton>
         }
       />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
       <DataTable<MenuItem>
         rowKey="id"
         loading={loading}
@@ -137,6 +144,7 @@ export default function MenusPage() {
           },
         ]}
       />
+      )}
 
       <FormModal
         title={editing ? "编辑菜单" : "新增菜单"}

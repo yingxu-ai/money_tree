@@ -63,6 +63,7 @@ PERMISSIONS = [
     ("dashboard:create", "创建驾驶舱", "dashboard", "create"),
     ("dashboard:update", "更新驾驶舱", "dashboard", "update"),
     ("dashboard:delete", "删除驾驶舱", "dashboard", "delete"),
+    ("ai:query", "AI 助手发送", "ai", "query"),
     ("tool:execute", "执行 Tool", "tool", "execute"),
     ("tool:execute:query_metric", "执行指标查询", "tool", "execute"),
     ("skill:execute", "执行 Skill", "skill", "execute"),
@@ -548,6 +549,7 @@ async def seed() -> None:
         viewer_menu_ids = [5, 6]
         viewer_perm_codes = {
             "dashboard:view",
+            "ai:query",
             "tool:execute",
             "tool:execute:query_metric",
             "skill:execute",

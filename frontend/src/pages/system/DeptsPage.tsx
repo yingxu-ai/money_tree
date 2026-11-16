@@ -6,6 +6,7 @@ import {
   DataTable,
   DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
@@ -14,6 +15,7 @@ import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/system/DeptsPage.auth";
+import { usePermission } from "@/permissions";
 import type { DeptItem } from "@/types";
 
 function toTableTree(items: DeptItem[]): DeptItem[] {
@@ -34,11 +36,13 @@ function toTreeOptions(
 }
 
 export default function DeptsPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<DeptItem | null>(null);
   const [form] = Form.useForm();
 
-  const { data: depts = [], loading, refresh } = useRequest(fetchDepts);
+  const { data: depts = [], loading, refresh } = useRequest(fetchDepts, { immediate: canView });
   const treeOptions = useMemo(() => toTreeOptions(depts), [depts]);
   const tableData = useMemo(() => toTableTree(depts), [depts]);
 
@@ -80,6 +84,9 @@ export default function DeptsPage() {
           </AuthButton>
         }
       />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
       <DataTable<DeptItem>
         rowKey="id"
         loading={loading}
@@ -130,6 +137,7 @@ export default function DeptsPage() {
           },
         ]}
       />
+      )}
 
       <FormModal
         title={editing ? "编辑部门" : "新增部门"}

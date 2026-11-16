@@ -6,6 +6,7 @@ import {
   DataTable,
   DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
 } from "@/components/kit";
@@ -14,6 +15,7 @@ import { useRequest } from "@/hooks/useRequest";
 import { useAppConfigStore } from "@/stores/appConfigStore";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/system/ConfigsPage.auth";
+import { usePermission } from "@/permissions";
 import type { ConfigItem } from "@/types";
 
 const BRANDING_KEYS = new Set([
@@ -25,12 +27,16 @@ const BRANDING_KEYS = new Set([
 ]);
 
 export default function ConfigsPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ConfigItem | null>(null);
   const [form] = Form.useForm();
   const reloadBranding = useAppConfigStore((s) => s.load);
 
-  const { data: configs = [], loading, refresh } = useRequest(fetchConfigs);
+  const { data: configs = [], loading, refresh } = useRequest(fetchConfigs, {
+    immediate: canView,
+  });
 
   const refreshIfBranding = async (configKey?: string) => {
     if (!configKey || BRANDING_KEYS.has(configKey)) {
@@ -75,6 +81,9 @@ export default function ConfigsPage() {
           </AuthButton>
         }
       />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
       <DataTable<ConfigItem>
         rowKey="id"
         loading={loading}
@@ -121,6 +130,7 @@ export default function ConfigsPage() {
           },
         ]}
       />
+      )}
 
       <FormModal
         title={editing ? "编辑配置" : "新增配置"}

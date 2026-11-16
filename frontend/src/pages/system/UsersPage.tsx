@@ -8,6 +8,7 @@ import {
   DeptTreeSelect,
   DictSelect,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
@@ -17,9 +18,12 @@ import { usePagination } from "@/hooks/usePagination";
 import { useRequest } from "@/hooks/useRequest";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/system/UsersPage.auth";
+import { usePermission } from "@/permissions";
 import type { RoleItem, UserItem } from "@/types";
 
 export default function UsersPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<UserItem | null>(null);
   const [form] = Form.useForm();
@@ -34,10 +38,11 @@ export default function UsersPage() {
   const { data: roles = [] } = useRequest(fetchRoles);
 
   useEffect(() => {
+    if (!canView) return;
     void run().then((result) => {
       if (result) setFromResult(result);
     });
-  }, [run, setFromResult]);
+  }, [run, setFromResult, canView]);
 
   const refresh = async () => {
     const result = await run();
@@ -89,6 +94,9 @@ export default function UsersPage() {
           </AuthButton>
         }
       />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
       <DataTable<UserItem>
         rowKey="id"
         loading={loading}
@@ -150,6 +158,7 @@ export default function UsersPage() {
           },
         ]}
       />
+      )}
 
       <FormModal
         title={editing ? "编辑账号" : "新增账号"}

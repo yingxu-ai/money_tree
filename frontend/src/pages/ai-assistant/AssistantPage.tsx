@@ -1,6 +1,5 @@
 import { SendOutlined } from "@ant-design/icons";
 import {
-  Button,
   Card,
   Collapse,
   Descriptions,
@@ -13,6 +12,9 @@ import {
 } from "antd";
 import { useState } from "react";
 import { aiQuery } from "@/api/system";
+import { AuthButton } from "@/components/kit";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/ai-assistant/AssistantPage.auth";
 
 const SUGGESTIONS = [
   "今日产量多少？",
@@ -87,21 +89,32 @@ export default function AssistantPage() {
             onPressEnter={(e) => {
               if (!e.shiftKey) {
                 e.preventDefault();
-                ask();
+                void ask();
               }
             }}
             placeholder="例如：今日产量多少？ / 分析今日生产异常原因"
           />
           <Space wrap>
             {SUGGESTIONS.map((s) => (
-              <Button key={s} size="small" onClick={() => ask(s)}>
+              <AuthButton
+                key={s}
+                size="small"
+                permission={perm(pageAuth, "query")}
+                onClick={() => void ask(s)}
+              >
                 {s}
-              </Button>
+              </AuthButton>
             ))}
           </Space>
-          <Button type="primary" icon={<SendOutlined />} loading={loading} onClick={() => ask()}>
+          <AuthButton
+            type="primary"
+            icon={<SendOutlined />}
+            loading={loading}
+            permission={perm(pageAuth, "query")}
+            onClick={() => void ask()}
+          >
             发送
-          </Button>
+          </AuthButton>
         </Space>
       </Card>
 

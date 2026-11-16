@@ -1,6 +1,6 @@
 import { definePageAuth } from "@/auth/types";
 
-/** 驾驶舱列表页目前仅支持查看进入详情，无新建/编辑/删除/导出按钮 */
+/** 列表页仅支持查看并进入详情 */
 export const pageAuth = definePageAuth({
   path: "/dashboards",
   name: "驾驶舱",

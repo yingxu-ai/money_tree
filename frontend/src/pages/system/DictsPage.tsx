@@ -15,6 +15,7 @@ import {
   DataTable,
   DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
@@ -22,9 +23,13 @@ import {
 } from "@/components/kit";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/system/DictsPage.auth";
+import { usePermission } from "@/permissions";
 import type { DictItemRow, DictTypeItem } from "@/types";
 
 export default function DictsPage() {
+  const { hasPermission } = usePermission();
+  const canViewType = hasPermission(perm(pageAuth, "type.view"));
+  const canViewItem = hasPermission(perm(pageAuth, "item.view"));
   const [loading, setLoading] = useState(true);
   const [types, setTypes] = useState<DictTypeItem[]>([]);
   const [items, setItems] = useState<DictItemRow[]>([]);
@@ -37,6 +42,11 @@ export default function DictsPage() {
   const [itemForm] = Form.useForm();
 
   const loadTypes = async () => {
+    if (!canViewType) {
+      setTypes([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await fetchDictTypes();
@@ -52,7 +62,7 @@ export default function DictsPage() {
   };
 
   const loadItems = async (typeId: number | null) => {
-    if (typeId == null) {
+    if (!canViewItem || typeId == null) {
       setItems([]);
       return;
     }
@@ -60,12 +70,14 @@ export default function DictsPage() {
   };
 
   useEffect(() => {
-    loadTypes();
-  }, []);
+    void loadTypes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canViewType]);
 
   useEffect(() => {
-    loadItems(selectedTypeId);
-  }, [selectedTypeId]);
+    void loadItems(selectedTypeId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTypeId, canViewItem]);
 
   const closeType = () => {
     setTypeOpen(false);
@@ -97,54 +109,58 @@ export default function DictsPage() {
               新增类型
             </AuthButton>
           </div>
-          <DataTable<DictTypeItem>
-            rowKey="id"
-            loading={loading}
-            dataSource={types}
-            size="small"
-            pagination={false}
-            rowSelection={{
-              type: "radio",
-              selectedRowKeys: selectedTypeId != null ? [selectedTypeId] : [],
-              onChange: (keys) => setSelectedTypeId((keys[0] as number) ?? null),
-            }}
-            onRow={(record) => ({
-              onClick: () => setSelectedTypeId(record.id),
-            })}
-            columns={[
-              { title: "名称", dataIndex: "name" },
-              { title: "编码", dataIndex: "code" },
-              {
-                title: "操作",
-                width: 120,
-                render: (_, record) => (
-                  <Space>
-                    <EditAction
-                      permission={perm(pageAuth, "type.update")}
-                      stopPropagation
-                      onClick={() => {
-                        setEditingType(record);
-                        typeForm.setFieldsValue(record);
-                        setTypeOpen(true);
-                      }}
-                    />
-                    <DeleteAction
-                      permission={perm(pageAuth, "type.delete")}
-                      stopPropagation
-                      title="确认删除字典类型？"
-                      content={`将删除「${record.name}」，请先清空字典项。`}
-                      onConfirm={async () => {
-                        await deleteDictType(record.id);
-                        await loadTypes();
-                      }}
-                    >
-                      删
-                    </DeleteAction>
-                  </Space>
-                ),
-              },
-            ]}
-          />
+          {!canViewType ? (
+            <EmptyState description="无查看类型权限" />
+          ) : (
+            <DataTable<DictTypeItem>
+              rowKey="id"
+              loading={loading}
+              dataSource={types}
+              size="small"
+              pagination={false}
+              rowSelection={{
+                type: "radio",
+                selectedRowKeys: selectedTypeId != null ? [selectedTypeId] : [],
+                onChange: (keys) => setSelectedTypeId((keys[0] as number) ?? null),
+              }}
+              onRow={(record) => ({
+                onClick: () => setSelectedTypeId(record.id),
+              })}
+              columns={[
+                { title: "名称", dataIndex: "name" },
+                { title: "编码", dataIndex: "code" },
+                {
+                  title: "操作",
+                  width: 120,
+                  render: (_, record) => (
+                    <Space>
+                      <EditAction
+                        permission={perm(pageAuth, "type.update")}
+                        stopPropagation
+                        onClick={() => {
+                          setEditingType(record);
+                          typeForm.setFieldsValue(record);
+                          setTypeOpen(true);
+                        }}
+                      />
+                      <DeleteAction
+                        permission={perm(pageAuth, "type.delete")}
+                        stopPropagation
+                        title="确认删除字典类型？"
+                        content={`将删除「${record.name}」，请先清空字典项。`}
+                        onConfirm={async () => {
+                          await deleteDictType(record.id);
+                          await loadTypes();
+                        }}
+                      >
+                        删
+                      </DeleteAction>
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          )}
         </div>
 
         <div>
@@ -162,44 +178,48 @@ export default function DictsPage() {
               新增字典项
             </AuthButton>
           </div>
-          <DataTable<DictItemRow>
-            rowKey="id"
-            dataSource={items}
-            columns={[
-              { title: "标签", dataIndex: "label" },
-              { title: "值", dataIndex: "value" },
-              { title: "排序", dataIndex: "sort", width: 80 },
-              {
-                title: "状态",
-                dataIndex: "status",
-                render: (v) => <StatusTag value={v} typeCode="common_status" />,
-              },
-              {
-                title: "操作",
-                render: (_, record) => (
-                  <Space>
-                    <EditAction
-                      permission={perm(pageAuth, "item.update")}
-                      onClick={() => {
-                        setEditingItem(record);
-                        itemForm.setFieldsValue(record);
-                        setItemOpen(true);
-                      }}
-                    />
-                    <DeleteAction
-                      permission={perm(pageAuth, "item.delete")}
-                      title="确认删除字典项？"
-                      content={`将删除「${record.label}」。`}
-                      onConfirm={async () => {
-                        await deleteDictItem(record.id);
-                        await loadItems(selectedTypeId);
-                      }}
-                    />
-                  </Space>
-                ),
-              },
-            ]}
-          />
+          {!canViewItem ? (
+            <EmptyState description="无查看字典项权限" />
+          ) : (
+            <DataTable<DictItemRow>
+              rowKey="id"
+              dataSource={items}
+              columns={[
+                { title: "标签", dataIndex: "label" },
+                { title: "值", dataIndex: "value" },
+                { title: "排序", dataIndex: "sort", width: 80 },
+                {
+                  title: "状态",
+                  dataIndex: "status",
+                  render: (v) => <StatusTag value={v} typeCode="common_status" />,
+                },
+                {
+                  title: "操作",
+                  render: (_, record) => (
+                    <Space>
+                      <EditAction
+                        permission={perm(pageAuth, "item.update")}
+                        onClick={() => {
+                          setEditingItem(record);
+                          itemForm.setFieldsValue(record);
+                          setItemOpen(true);
+                        }}
+                      />
+                      <DeleteAction
+                        permission={perm(pageAuth, "item.delete")}
+                        title="确认删除字典项？"
+                        content={`将删除「${record.label}」。`}
+                        onConfirm={async () => {
+                          await deleteDictItem(record.id);
+                          await loadItems(selectedTypeId);
+                        }}
+                      />
+                    </Space>
+                  ),
+                },
+              ]}
+            />
+          )}
         </div>
       </div>
 
