@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import type { TablePaginationConfig } from "antd";
 
 export interface PaginationState {
   page: number;
@@ -11,6 +12,18 @@ export interface UsePaginationOptions {
   pageSize?: number;
 }
 
+/** 全局表格分页默认项（前端切页 / 服务端分页共用外观） */
+export const DEFAULT_TABLE_PAGINATION: TablePaginationConfig = {
+  defaultPageSize: 20,
+  pageSizeOptions: ["10", "20", "50", "100"],
+  showSizeChanger: true,
+  showQuickJumper: true,
+  showTotal: (total: number) => `共 ${total} 条`,
+};
+
+/**
+ * 服务端分页状态：配合 PageResult 与 DataTable 的 pagination={tablePagination}
+ */
 export function usePagination(options: UsePaginationOptions = {}) {
   const [page, setPage] = useState(options.page ?? 1);
   const [pageSize, setPageSize] = useState(options.pageSize ?? 20);
@@ -22,21 +35,24 @@ export function usePagination(options: UsePaginationOptions = {}) {
     setTotal(result.total);
   }, []);
 
-  const onChange = useCallback((nextPage: number, nextSize?: number) => {
-    setPage(nextPage);
-    if (nextSize != null && nextSize !== pageSize) {
-      setPageSize(nextSize);
-      setPage(1);
-    }
-  }, [pageSize]);
+  const onChange = useCallback(
+    (nextPage: number, nextSize?: number) => {
+      if (nextSize != null && nextSize !== pageSize) {
+        setPageSize(nextSize);
+        setPage(1);
+        return;
+      }
+      setPage(nextPage);
+    },
+    [pageSize],
+  );
 
   const tablePagination = useMemo(
     () => ({
+      ...DEFAULT_TABLE_PAGINATION,
       current: page,
       pageSize,
       total,
-      showSizeChanger: true,
-      showTotal: (t: number) => `共 ${t} 条`,
       onChange,
     }),
     [page, pageSize, total, onChange],

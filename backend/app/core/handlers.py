@@ -3,10 +3,10 @@ import traceback
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core import codes
-from app.core.config import get_settings
 from app.core.exceptions import AppException
 from app.core.logging import get_logger
 from app.core.response import error, get_trace_id
@@ -47,14 +47,34 @@ def register_exception_handlers(app: FastAPI) -> None:
             content=error(code, str(exc.detail), trace_id),
         )
 
+    @app.exception_handler(SQLAlchemyError)
+    async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
+        """数据库异常：详情只写日志，前端仅见通用文案。"""
+        trace_id = get_trace_id(request)
+        get_logger("app.error", trace_id).error(
+            "Database error: %s\n%s", exc, traceback.format_exc()
+        )
+        return JSONResponse(
+            status_code=200,
+            content=error(
+                codes.DATABASE_ERROR,
+                codes.DEFAULT_MESSAGES[codes.DATABASE_ERROR],
+                trace_id,
+            ),
+        )
+
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
+        """未捕获异常：堆栈只进日志，响应不回传内部细节（含 SQL）。"""
         trace_id = get_trace_id(request)
         get_logger("app.error", trace_id).error(
             "Unhandled exception: %s\n%s", exc, traceback.format_exc()
         )
-        message = str(exc) if get_settings().debug else codes.DEFAULT_MESSAGES[codes.GENERAL_ERROR]
         return JSONResponse(
             status_code=200,
-            content=error(codes.GENERAL_ERROR, message, trace_id),
+            content=error(
+                codes.GENERAL_ERROR,
+                codes.DEFAULT_MESSAGES[codes.GENERAL_ERROR],
+                trace_id,
+            ),
         )

@@ -46,10 +46,38 @@ async def _ensure_sqlite_columns(conn) -> None:
         await conn.execute(text("ALTER TABLE sys_menu ADD COLUMN permission_code VARCHAR(128)"))
 
 
+async def _ensure_mysql_columns(conn) -> None:
+    """MySQL create_all 同样不加列，启动时按需 ALTER。"""
+    if not settings.is_mysql:
+        return
+
+    async def _cols(table: str) -> set[str]:
+        result = await conn.execute(
+            text(
+                "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t"
+            ),
+            {"t": table},
+        )
+        return {row[0] for row in result.fetchall()}
+
+    user_cols = await _cols("sys_user")
+    if user_cols:
+        if "dept_id" not in user_cols:
+            await conn.execute(text("ALTER TABLE sys_user ADD COLUMN dept_id INT NULL"))
+        if "avatar_url" not in user_cols:
+            await conn.execute(text("ALTER TABLE sys_user ADD COLUMN avatar_url VARCHAR(255) NULL"))
+
+    menu_cols = await _cols("sys_menu")
+    if menu_cols and "permission_code" not in menu_cols:
+        await conn.execute(text("ALTER TABLE sys_menu ADD COLUMN permission_code VARCHAR(128) NULL"))
+
+
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
         await _ensure_sqlite_columns(conn)
+        await _ensure_mysql_columns(conn)
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:

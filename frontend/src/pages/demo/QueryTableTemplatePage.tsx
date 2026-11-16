@@ -66,7 +66,6 @@ export default function QueryTableTemplatePage() {
           { title: "负责人", dataIndex: "owner" },
           { title: "更新时间", dataIndex: "updated_at" },
         ]}
-        pagination={{ pageSize: 10, showSizeChanger: false }}
       />
     </div>
   );

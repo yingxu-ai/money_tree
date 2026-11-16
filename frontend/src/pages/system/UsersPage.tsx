@@ -1,5 +1,5 @@
 import { Form, Input, Select, Space, Tag } from "antd";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createUser, deleteUser, fetchRoles, fetchUsers, updateUser } from "@/api/system";
 import {
   AuthButton,
@@ -13,6 +13,7 @@ import {
   StatusTag,
 } from "@/components/kit";
 import { useMutation } from "@/hooks/useMutation";
+import { usePagination } from "@/hooks/usePagination";
 import { useRequest } from "@/hooks/useRequest";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/system/UsersPage.auth";
@@ -22,13 +23,26 @@ export default function UsersPage() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<UserItem | null>(null);
   const [form] = Form.useForm();
+  const { page, pageSize, setFromResult, tablePagination } = usePagination({ pageSize: 20 });
 
+  const fetcher = useCallback(() => fetchUsers(page, pageSize), [page, pageSize]);
   const {
     data: userPage,
     loading,
-    refresh,
-  } = useRequest(() => fetchUsers(), { immediate: true });
+    run,
+  } = useRequest(fetcher, { immediate: false });
   const { data: roles = [] } = useRequest(fetchRoles);
+
+  useEffect(() => {
+    void run().then((result) => {
+      if (result) setFromResult(result);
+    });
+  }, [run, setFromResult]);
+
+  const refresh = async () => {
+    const result = await run();
+    if (result) setFromResult(result);
+  };
 
   const users = userPage?.items ?? [];
 
@@ -79,6 +93,7 @@ export default function UsersPage() {
         rowKey="id"
         loading={loading}
         dataSource={users}
+        pagination={tablePagination}
         columns={[
           { title: "账号", dataIndex: "username" },
           { title: "显示名", dataIndex: "display_name" },
