@@ -17,6 +17,8 @@ import DictsPage from "@/pages/system/DictsPage";
 import AssistantPage from "@/pages/ai-assistant/AssistantPage";
 import OverviewTemplatePage from "@/pages/demo/OverviewTemplatePage";
 import QueryTableTemplatePage from "@/pages/demo/QueryTableTemplatePage";
+import ToolsHubPage from "@/pages/tools/ToolsHubPage";
+import CapacityPlannerPage from "@/pages/tools/CapacityPlannerPage";
 
 function Bootstrap() {
   const bootstrapAuth = useAuthStore((s) => s.bootstrap);
@@ -49,6 +51,8 @@ export default function App() {
           <Route path="/configs" element={<ConfigsPage />} />
           <Route path="/files" element={<FilesPage />} />
           <Route path="/ai-assistant" element={<AssistantPage />} />
+          <Route path="/tools" element={<ToolsHubPage />} />
+          <Route path="/tools/capacity" element={<CapacityPlannerPage />} />
           <Route path="/demo/overview" element={<OverviewTemplatePage />} />
           <Route path="/demo/query-table" element={<QueryTableTemplatePage />} />
           <Route path="*" element={<Navigate to="/dashboards" replace />} />

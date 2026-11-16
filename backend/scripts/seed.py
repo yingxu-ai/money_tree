@@ -73,6 +73,8 @@ PERMISSIONS = [
     ("config:create", "新建配置", "config", "create"),
     ("config:update", "更新配置", "config", "update"),
     ("config:delete", "删除配置", "config", "delete"),
+    ("ops_tool:view", "查看工具箱", "ops_tool", "view"),
+    ("ops_tool:capacity:view", "查看容量测算", "ops_tool_capacity", "view"),
 ]
 
 # 仅目录/菜单；页面按钮由 frontend pageAuth → export:auth → sync_page_auth 同步
@@ -92,6 +94,9 @@ MENUS = [
     (12, None, "Demo 范本", None, None, "CATALOG", 50, "AppstoreOutlined", None),
     (13, 12, "总览范本", "/demo/overview", "demo/OverviewTemplate", "MENU", 1, "FundOutlined", None),
     (14, 12, "查询表范本", "/demo/query-table", "demo/QueryTableTemplate", "MENU", 2, "TableOutlined", None),
+    (15, None, "运维工具", None, None, "CATALOG", 45, "ToolOutlined", None),
+    (16, 15, "工具箱", "/tools", "tools/ToolsHub", "MENU", 1, "AppstoreOutlined", None),
+    (17, 15, "容量测算", "/tools/capacity", "tools/CapacityPlanner", "MENU", 2, "CalculatorOutlined", None),
 ]
 
 # 示例部门树（固定 id，便于挂用户）

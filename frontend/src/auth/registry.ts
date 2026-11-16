@@ -9,6 +9,8 @@ import { pageAuth as files } from "@/pages/system/FilesPage.auth";
 import { pageAuth as menus } from "@/pages/system/MenusPage.auth";
 import { pageAuth as roles } from "@/pages/system/RolesPage.auth";
 import { pageAuth as users } from "@/pages/system/UsersPage.auth";
+import { pageAuth as toolsHub } from "@/pages/tools/ToolsHubPage.auth";
+import { pageAuth as capacityPlanner } from "@/pages/tools/CapacityPlannerPage.auth";
 
 /**
  * 页面权限注册表（手改各页 `.auth.ts`，此处只做汇总）。
@@ -25,6 +27,8 @@ export const pageAuthRegistry: PageAuthModule[] = [
   files,
   dashboards,
   assistant,
+  toolsHub,
+  capacityPlanner,
 ];
 
 export function serializePageAuthRegistry() {

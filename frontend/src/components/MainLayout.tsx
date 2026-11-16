@@ -2,6 +2,8 @@ import {
   ApartmentOutlined,
   AppstoreOutlined,
   BookOutlined,
+  CalculatorOutlined,
+  CloudServerOutlined,
   ControlOutlined,
   DashboardOutlined,
   FileSearchOutlined,
@@ -14,6 +16,8 @@ import {
   SettingOutlined,
   TableOutlined,
   TeamOutlined,
+  ThunderboltOutlined,
+  ToolOutlined,
   UserOutlined,
 } from "@ant-design/icons";
 import { Button, Dropdown, Layout, Menu, Typography } from "antd";
@@ -46,6 +50,10 @@ const iconMap: Record<string, React.ReactNode> = {
   AppstoreOutlined: <AppstoreOutlined />,
   FundOutlined: <FundOutlined />,
   TableOutlined: <TableOutlined />,
+  ToolOutlined: <ToolOutlined />,
+  CalculatorOutlined: <CalculatorOutlined />,
+  CloudServerOutlined: <CloudServerOutlined />,
+  ThunderboltOutlined: <ThunderboltOutlined />,
 };
 
 function toMenuItems(nodes: MenuNode[]): Array<{
