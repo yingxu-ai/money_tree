@@ -6,6 +6,7 @@ import {
   DataTable,
   DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
@@ -13,6 +14,9 @@ import {
 import OperatingTenantBanner from "@/components/OperatingTenantBanner";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/DeptsPage.auth";
+import { usePermission } from "@/permissions";
 import type { DeptItem } from "@/types";
 
 function toTableTree(items: DeptItem[]): DeptItem[] {
@@ -33,11 +37,13 @@ function toTreeOptions(
 }
 
 export default function DeptsPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<DeptItem | null>(null);
   const [form] = Form.useForm();
 
-  const { data: depts = [], loading, refresh } = useRequest(fetchDepts);
+  const { data: depts = [], loading, refresh } = useRequest(fetchDepts, { immediate: canView });
   const treeOptions = useMemo(() => toTreeOptions(depts), [depts]);
   const tableData = useMemo(() => toTableTree(depts), [depts]);
 
@@ -69,7 +75,7 @@ export default function DeptsPage() {
         extra={
           <AuthButton
             type="primary"
-            permission="dept:create"
+            permission={perm(pageAuth, "create")}
             onClick={() => {
               setEditing(null);
               form.resetFields();
@@ -80,6 +86,9 @@ export default function DeptsPage() {
           </AuthButton>
         }
       />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
       <DataTable<DeptItem>
         rowKey="id"
         loading={loading}
@@ -101,7 +110,7 @@ export default function DeptsPage() {
             render: (_, record) => (
               <Space>
                 <EditAction
-                  permission="dept:update"
+                  permission={perm(pageAuth, "update")}
                   onClick={() => {
                     setEditing(record);
                     form.setFieldsValue({
@@ -117,7 +126,7 @@ export default function DeptsPage() {
                   }}
                 />
                 <DeleteAction
-                  permission="dept:delete"
+                  permission={perm(pageAuth, "delete")}
                   title="确认删除部门？"
                   content={`将删除「${record.name}」，有子部门或用户时无法删除。`}
                   onConfirm={async () => {
@@ -130,6 +139,7 @@ export default function DeptsPage() {
           },
         ]}
       />
+      )}
 
       <FormModal
         title={editing ? "编辑部门" : "新增部门"}

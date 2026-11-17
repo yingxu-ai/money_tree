@@ -105,17 +105,13 @@ export const updateDept = (id: number, data: unknown) => putData<DeptItem>(`/dep
 export const deleteDept = (id: number) => deleteData(`/depts/${id}`);
 
 export const fetchDictTypes = () => getData<DictTypeItem[]>("/dicts/types");
-export const createDictType = (data: unknown) => postData<DictTypeItem>("/dicts/types", data);
 export const updateDictType = (id: number, data: unknown) =>
   putData<DictTypeItem>(`/dicts/types/${id}`, data);
-export const deleteDictType = (id: number) => deleteData(`/dicts/types/${id}`);
 
 export const fetchDictItems = (params?: { type_id?: number; type_code?: string }) =>
   getData<DictItemRow[]>("/dicts/items", params);
-export const createDictItem = (data: unknown) => postData<DictItemRow>("/dicts/items", data);
 export const updateDictItem = (id: number, data: unknown) =>
   putData<DictItemRow>(`/dicts/items/${id}`, data);
-export const deleteDictItem = (id: number) => deleteData(`/dicts/items/${id}`);
 
 export const fetchDashboards = (page = 1, pageSize = 20, keyword?: string) =>
   getData<PageResult<DashboardItem>>("/dashboards", {

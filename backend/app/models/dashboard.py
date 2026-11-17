@@ -2,7 +2,7 @@ from datetime import datetime
 
 from sqlmodel import Field, SQLModel
 
-from app.models.enums import DashboardStatus
+from app.models.enums import DashboardStatus, utc_now
 
 
 class Dashboard(SQLModel, table=True):
@@ -18,8 +18,8 @@ class Dashboard(SQLModel, table=True):
     layout_version: int = Field(default=1)
     tenant_id: int = Field(default=1, index=True)
     created_by: int | None = Field(default=None, index=True)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
-    updated_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
+    updated_at: datetime = Field(default_factory=utc_now)
     is_deleted: bool = Field(default=False)
 
 
@@ -31,7 +31,7 @@ class DashboardLayout(SQLModel, table=True):
     version: int = Field(default=1)
     layout_json: str = Field(default="{}")
     status: str = Field(default="draft", max_length=32)
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class DashboardWidget(SQLModel, table=True):
@@ -43,7 +43,7 @@ class DashboardWidget(SQLModel, table=True):
     type: str = Field(max_length=32)
     position_json: str = Field(default="{}")
     config_json: str = Field(default="{}")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)
 
 
 class WidgetDefinition(SQLModel, table=True):
@@ -54,4 +54,4 @@ class WidgetDefinition(SQLModel, table=True):
     name: str = Field(max_length=128)
     component: str = Field(max_length=128)
     schema_json: str = Field(default="{}")
-    created_at: datetime = Field(default_factory=datetime.utcnow)
+    created_at: datetime = Field(default_factory=utc_now)

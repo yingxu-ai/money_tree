@@ -1,6 +1,5 @@
 import { SendOutlined } from "@ant-design/icons";
 import {
-  Button,
   Card,
   Collapse,
   Descriptions,
@@ -13,7 +12,9 @@ import {
 } from "antd";
 import { useState } from "react";
 import { aiQuery } from "@/api/system";
-import { notifyError } from "@/components/kit/feedback";
+import { AuthButton } from "@/components/kit";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/ai-assistant/AssistantPage.auth";
 
 const SUGGESTIONS = [
   "今日产量多少？",
@@ -60,7 +61,7 @@ export default function AssistantPage() {
         message.success("分析完成");
       }
     } catch (err) {
-      notifyError(err, "请求失败");
+      message.error(err instanceof Error ? err.message : "请求失败");
     } finally {
       setLoading(false);
     }
@@ -79,7 +80,7 @@ export default function AssistantPage() {
       <Card title="AI 助手">
         <Space direction="vertical" style={{ width: "100%" }} size="middle">
           <Typography.Text type="secondary">
-            自然语言经 Query Pipeline 自动路由到 API / Tool / Skill。
+            自然语言会经 Query Pipeline 自动路由到 固定 API / Tool / Skill（Demo 规则引擎，可替换 LLM）。
           </Typography.Text>
           <Input.TextArea
             rows={3}
@@ -88,21 +89,32 @@ export default function AssistantPage() {
             onPressEnter={(e) => {
               if (!e.shiftKey) {
                 e.preventDefault();
-                ask();
+                void ask();
               }
             }}
             placeholder="例如：今日产量多少？ / 分析今日生产异常原因"
           />
           <Space wrap>
             {SUGGESTIONS.map((s) => (
-              <Button key={s} size="small" onClick={() => ask(s)}>
+              <AuthButton
+                key={s}
+                size="small"
+                permission={perm(pageAuth, "query")}
+                onClick={() => void ask(s)}
+              >
                 {s}
-              </Button>
+              </AuthButton>
             ))}
           </Space>
-          <Button type="primary" icon={<SendOutlined />} loading={loading} onClick={() => ask()}>
+          <AuthButton
+            type="primary"
+            icon={<SendOutlined />}
+            loading={loading}
+            permission={perm(pageAuth, "query")}
+            onClick={() => void ask()}
+          >
             发送
-          </Button>
+          </AuthButton>
         </Space>
       </Card>
 

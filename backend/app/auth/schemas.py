@@ -133,6 +133,7 @@ class MenuCreate(BaseModel):
     sort: int = 0
     visible: bool = True
     icon: str | None = None
+    permission_code: str | None = None
 
 
 class MenuUpdate(BaseModel):
@@ -144,6 +145,7 @@ class MenuUpdate(BaseModel):
     sort: int | None = None
     visible: bool | None = None
     icon: str | None = None
+    permission_code: str | None = None
 
 
 class MenuOut(BaseModel):
@@ -156,4 +158,5 @@ class MenuOut(BaseModel):
     sort: int
     visible: bool
     icon: str | None
+    permission_code: str | None = None
     children: list["MenuOut"] = Field(default_factory=list)

@@ -1,0 +1,54 @@
+---
+description: 新页面必须先写 pageAuth 权限声明，再写 UI；禁止手写库 BUTTON
+alwaysApply: true
+---
+
+# 页面权限标准（pageAuth）
+
+写/改业务页面时，**先声明权限，再写页面**。按钮权限以代码为准，禁止只在数据库/seed 里手加 BUTTON。
+
+## 必做步骤
+
+1. 新增 `frontend/src/pages/.../XxxPage.auth.ts`，用 `definePageAuth` 声明 `path` / `name` / `buttons`
+2. 在 `frontend/src/auth/registry.ts` **import 并加入** `pageAuthRegistry`
+3. 页面按钮用 `perm(pageAuth, "create")` 等，**禁止**再写散落字符串如 `permission="user:create"`
+4. 一页多套操作（如字典类型/字典项）用 `children` 分组，不要揉成一套码
+5. 后端接口用**同一权限码** `require_permission(...)`
+6. 同步：`cd frontend && npm run export:auth`，再 `cd backend && python scripts/sync_page_auth.py`（或跑 seed）
+
+## 示例
+
+```ts
+// XxxPage.auth.ts
+import { definePageAuth } from "@/auth/types";
+
+export const pageAuth = definePageAuth({
+  path: "/system/xxx",   // 必须与路由、sys_menu.path 一致
+  name: "某某管理",
+  buttons: [
+    { key: "view", name: "查看", code: "xxx:view" },
+    { key: "create", name: "新建", code: "xxx:create" },
+    {
+      key: "type",
+      name: "类型",
+      children: [
+        { key: "create", name: "新建", code: "xxx:type:create" },
+      ],
+    },
+  ],
+});
+```
+
+```tsx
+import { perm } from "@/auth/types";
+import { pageAuth } from "./XxxPage.auth";
+
+<AuthButton permission={perm(pageAuth, "create")} />
+<AuthButton permission={perm(pageAuth, "type.create")} />
+```
+
+## 不要做
+
+- 只写页面、忘记 `.auth.ts` / registry
+- 在 `seed.py` 的 `MENUS` 里继续堆 BUTTON（按钮只走 pageAuth → sync）
+- 页面硬编码权限字符串，与 `.auth.ts` 两套漂移

@@ -15,26 +15,26 @@ export interface FileDownloadButtonProps {
 export default function FileDownloadButton({
   fileId,
   filename,
-  permission = "file:view",
+  permission,
   buttonProps,
   children = "下载",
 }: FileDownloadButtonProps) {
-  return (
-    <Permission code={permission}>
-      <Button
-        size="small"
-        icon={<DownloadOutlined />}
-        {...buttonProps}
-        onClick={async () => {
-          try {
-            await downloadFile(fileId, filename);
-          } catch (err) {
-            notifyError(err, "下载失败");
-          }
-        }}
-      >
-        {children}
-      </Button>
-    </Permission>
+  const button = (
+    <Button
+      size="small"
+      icon={<DownloadOutlined />}
+      {...buttonProps}
+      onClick={async () => {
+        try {
+          await downloadFile(fileId, filename);
+        } catch (err) {
+          notifyError(err, "下载失败");
+        }
+      }}
+    >
+      {children}
+    </Button>
   );
+  if (!permission) return button;
+  return <Permission code={permission}>{button}</Permission>;
 }

@@ -1,21 +1,16 @@
 import { Empty, Table, type TablePaginationConfig, type TableProps } from "antd";
+import { DEFAULT_TABLE_PAGINATION } from "@/hooks/usePagination";
 
 export type DataTableProps<T extends object> = TableProps<T> & {
   /** 空态文案 */
   emptyText?: string;
 };
 
-/** 列表默认分页：20 条/页，可改 50 / 100 */
-export const DEFAULT_TABLE_PAGINATION: TablePaginationConfig = {
-  defaultPageSize: 20,
-  pageSizeOptions: ["20", "50", "100"],
-  showSizeChanger: true,
-  showTotal: (total) => `共 ${total} 条`,
-};
-
 /**
- * 轻量通用表：统一空态；分页 / 树表等仍走 Ant Design Table API。
- * pagination 省略或 false = 不分页；true = 使用 DEFAULT_TABLE_PAGINATION。
+ * 轻量通用表：统一空态与全局分页。
+ * - 默认启用 DEFAULT_TABLE_PAGINATION（前端切页）
+ * - 服务端分页：传入 usePagination().tablePagination
+ * - 树表 / 明细内嵌表：显式 pagination={false}
  */
 export default function DataTable<T extends object>({
   emptyText = "暂无数据",
@@ -23,11 +18,11 @@ export default function DataTable<T extends object>({
   pagination,
   ...rest
 }: DataTableProps<T>) {
-  const resolvedPagination =
-    pagination === undefined || pagination === false
-      ? false
-      : pagination === true
-        ? DEFAULT_TABLE_PAGINATION
+  const resolvedPagination: TablePaginationConfig | false =
+    pagination === undefined
+      ? DEFAULT_TABLE_PAGINATION
+      : pagination === false
+        ? false
         : { ...DEFAULT_TABLE_PAGINATION, ...pagination };
 
   return (

@@ -42,9 +42,13 @@ class RoleService:
         )
         self.session.add(role)
         await self.session.flush()
+        menu_ids, permission_ids = await self._resolve_from_menus(data.menu_ids or [])
+        # 若未勾选菜单但显式传了 permission_ids，仍兼容旧调用
+        if not menu_ids and getattr(data, "permission_ids", None):
+            permission_ids = list(data.permission_ids or [])
         api_ids = list(getattr(data, "api_permission_ids", None) or [])
         menu_ids, permission_ids, api_permission_ids = await self._normalize_relations(
-            data.menu_ids, list(getattr(data, "permission_ids", None) or []), api_ids
+            menu_ids, permission_ids, api_ids
         )
         await self._sync_relations(role.id, menu_ids, permission_ids, api_permission_ids)  # type: ignore[arg-type]
         return self._serialize(role, menu_ids, permission_ids, api_permission_ids)
@@ -59,8 +63,8 @@ class RoleService:
             role.data_scope = data.data_scope
         menu_ids, permission_ids, api_permission_ids = await self._role_relations(role_id)
         if data.menu_ids is not None:
-            menu_ids = data.menu_ids
-        if data.permission_ids is not None:
+            menu_ids, permission_ids = await self._resolve_from_menus(data.menu_ids)
+        elif data.permission_ids is not None:
             permission_ids = data.permission_ids
         if getattr(data, "api_permission_ids", None) is not None:
             api_permission_ids = data.api_permission_ids or []

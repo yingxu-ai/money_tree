@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.deps import get_current_user
+from app.auth.deps import get_current_user, require_permission
 from app.core.database import get_session
 from app.core.response import ok
 from app.runtime.pipeline import QueryPipeline
@@ -91,7 +91,7 @@ async def execute_skill(
     return ok(request, result)
 
 
-@router.post("/ai/query")
+@router.post("/ai/query", dependencies=[Depends(require_permission("ai:query"))])
 async def ai_query(
     payload: QueryRequest,
     request: Request,

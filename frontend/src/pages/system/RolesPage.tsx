@@ -14,12 +14,16 @@ import {
   DataTable,
   DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
 } from "@/components/kit";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/RolesPage.auth";
+import { usePermission } from "@/permissions";
 import type { RoleItem } from "@/types";
 
 function toTreeData(nodes: PermissionAssignNode[]): DataNode[] {
@@ -97,13 +101,15 @@ function parseMenuIds(keys: Key[]): number[] {
 }
 
 export default function RolesPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<RoleItem | null>(null);
   const [checkedKeys, setCheckedKeys] = useState<Key[]>([]);
   const [form] = Form.useForm();
 
-  const { data: roles = [], loading, refresh } = useRequest(fetchRoles);
-  const { data: assignTree = [] } = useRequest(fetchPermissionAssignTree);
+  const { data: roles = [], loading, refresh } = useRequest(fetchRoles, { immediate: canView });
+  const { data: assignTree = [] } = useRequest(fetchPermissionAssignTree, { immediate: canView });
   const treeData = useMemo(() => toTreeData(assignTree), [assignTree]);
   const allKeys = useMemo(() => collectCheckableKeys(assignTree), [assignTree]);
 
@@ -149,53 +155,64 @@ export default function RolesPage() {
         title="角色管理"
         subtitle="按菜单勾选页面，展开后勾选该页接口（绑定规则 id；改名/改路径不丢授权）。重启后端会自动同步新路由。"
         extra={
-          <AuthButton type="primary" permission="role:assign" onClick={openCreate}>
+          <AuthButton
+            type="primary"
+            permission={perm(pageAuth, "create")}
+            onClick={openCreate}
+          >
             新增角色
           </AuthButton>
         }
       />
-      <DataTable<RoleItem>
-        rowKey="id"
-        loading={loading}
-        dataSource={roles}
-        columns={[
-          { title: "名称", dataIndex: "name" },
-          { title: "编码", dataIndex: "code" },
-          { title: "数据范围", dataIndex: "data_scope" },
-          {
-            title: "菜单数",
-            width: 90,
-            render: (_, r) => r.menu_ids?.length ?? 0,
-          },
-          {
-            title: "接口数",
-            width: 90,
-            render: (_, r) => r.api_permission_ids?.length ?? 0,
-          },
-          {
-            title: "状态",
-            dataIndex: "status",
-            render: (v) => <StatusTag value={v} typeCode="common_status" />,
-          },
-          {
-            title: "操作",
-            render: (_, record) => (
-              <Space>
-                <EditAction permission="role:assign" onClick={() => openEdit(record)} />
-                <DeleteAction
-                  permission="role:assign"
-                  title="确认删除角色？"
-                  content={`将删除角色「${record.name}」。`}
-                  onConfirm={async () => {
-                    await deleteRole(record.id);
-                    await refresh();
-                  }}
-                />
-              </Space>
-            ),
-          },
-        ]}
-      />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
+        <DataTable<RoleItem>
+          rowKey="id"
+          loading={loading}
+          dataSource={roles}
+          columns={[
+            { title: "名称", dataIndex: "name" },
+            { title: "编码", dataIndex: "code" },
+            { title: "数据范围", dataIndex: "data_scope" },
+            {
+              title: "菜单数",
+              width: 90,
+              render: (_, r) => r.menu_ids?.length ?? 0,
+            },
+            {
+              title: "接口数",
+              width: 90,
+              render: (_, r) => r.api_permission_ids?.length ?? 0,
+            },
+            {
+              title: "状态",
+              dataIndex: "status",
+              render: (v) => <StatusTag value={v} typeCode="common_status" />,
+            },
+            {
+              title: "操作",
+              render: (_, record) => (
+                <Space>
+                  <EditAction
+                    permission={perm(pageAuth, "update")}
+                    onClick={() => openEdit(record)}
+                  />
+                  <DeleteAction
+                    permission={perm(pageAuth, "delete")}
+                    title="确认删除角色？"
+                    content={`将删除角色「${record.name}」。`}
+                    onConfirm={async () => {
+                      await deleteRole(record.id);
+                      await refresh();
+                    }}
+                  />
+                </Space>
+              ),
+            },
+          ]}
+        />
+      )}
 
       <FormModal
         title={editing ? "编辑角色" : "新增角色"}

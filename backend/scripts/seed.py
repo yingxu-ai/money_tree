@@ -43,21 +43,27 @@ PERMISSIONS = [
     ("user:update", "更新用户", "user", "update"),
     ("user:delete", "删除用户", "user", "delete"),
     ("role:view", "查看角色", "role", "view"),
-    ("role:assign", "分配角色", "role", "assign"),
+    ("role:create", "新建角色", "role", "create"),
+    ("role:update", "编辑角色", "role", "update"),
+    ("role:delete", "删除角色", "role", "delete"),
     ("menu:view", "查看菜单", "menu", "view"),
+    ("menu:create", "创建菜单", "menu", "create"),
+    ("menu:update", "更新菜单", "menu", "update"),
+    ("menu:delete", "删除菜单", "menu", "delete"),
     ("dept:view", "查看部门", "dept", "view"),
     ("dept:create", "创建部门", "dept", "create"),
     ("dept:update", "更新部门", "dept", "update"),
     ("dept:delete", "删除部门", "dept", "delete"),
-    ("dict:view", "查看字典", "dict", "view"),
-    ("dict:create", "创建字典", "dict", "create"),
-    ("dict:update", "更新字典", "dict", "update"),
-    ("dict:delete", "删除字典", "dict", "delete"),
+    ("dict:type:view", "查看字典类型", "dict_type", "view"),
+    ("dict:type:update", "编辑字典类型", "dict_type", "update"),
+    ("dict:item:view", "查看字典项", "dict_item", "view"),
+    ("dict:item:update", "编辑字典项", "dict_item", "update"),
     ("dashboard:view", "查看驾驶舱", "dashboard", "view"),
+    # 下列接口权限暂无对应页面按钮，仅供 API；菜单 BUTTON 以 pageAuth 为准
     ("dashboard:create", "创建驾驶舱", "dashboard", "create"),
     ("dashboard:update", "更新驾驶舱", "dashboard", "update"),
     ("dashboard:delete", "删除驾驶舱", "dashboard", "delete"),
-    ("dashboard:export", "导出驾驶舱", "dashboard", "export"),
+    ("ai:query", "AI 助手发送", "ai", "query"),
     ("tool:execute", "执行 Tool", "tool", "execute"),
     ("tool:execute:query_metric", "执行指标查询", "tool", "execute"),
     ("skill:execute", "执行 Skill", "skill", "execute"),
@@ -66,8 +72,16 @@ PERMISSIONS = [
     ("file:upload", "上传文件", "file", "upload"),
     ("file:delete", "删除文件", "file", "delete"),
     ("audit:view", "查看审计", "audit", "view"),
+    ("audit:operation:view", "查看操作审计", "audit_operation", "view"),
+    ("audit:login:view", "查看登录审计", "audit_login", "view"),
+    ("config:view", "查看配置", "config", "view"),
+    ("config:create", "新建配置", "config", "create"),
+    ("config:update", "更新配置", "config", "update"),
+    ("config:delete", "删除配置", "config", "delete"),
     ("api_perm:view", "查看接口权限", "api_perm", "view"),
     ("api_perm:manage", "管理接口权限", "api_perm", "manage"),
+    ("ops_tool:view", "查看工具箱", "ops_tool", "view"),
+    ("ops_tool:capacity:view", "查看容量测算", "ops_tool_capacity", "view"),
     ("scheduling:view", "查看排产", "scheduling", "view"),
     ("scheduling:gantt:edit", "调整排产计划", "scheduling", "gantt_edit"),
     ("scheduling:report:start", "工序开工报工", "scheduling", "report_start"),
@@ -85,49 +99,53 @@ PERMISSIONS = [
     ("tenant:delete", "删除租户", "tenant", "delete"),
 ]
 
+# 仅目录/菜单；页面按钮由 frontend pageAuth → export:auth → sync_page_auth 同步
+# (id, parent_id, name, path, component, type, sort, icon, permission_code)
 MENUS = [
-    # (id, parent_id, name, path, component, type, sort, icon)
-    (1, None, "系统管理", None, None, "CATALOG", 100, "SettingOutlined"),
-    (2, 1, "账号管理", "/system/users", "system/Users", "MENU", 1, "UserOutlined"),
-    (3, 1, "角色管理", "/system/roles", "system/Roles", "MENU", 2, "TeamOutlined"),
-    (4, 1, "菜单管理", "/system/menus", "system/Menus", "MENU", 3, "MenuOutlined"),
-    (5, None, "驾驶舱", "/dashboards", "dashboard-list/DashboardList", "MENU", 10, "DashboardOutlined"),
-    (6, None, "AI 助手", "/ai-assistant", "ai-assistant/Assistant", "MENU", 20, "RobotOutlined"),
-    (7, None, "配置中心", "/configs", "system/Configs", "MENU", 30, "ControlOutlined"),
-    (8, None, "文件中心", "/files", "system/Files", "MENU", 40, "FolderOutlined"),
-    (9, 1, "审计日志", "/system/audit", "system/Audit", "MENU", 4, "FileSearchOutlined"),
-    (10, 1, "部门管理", "/system/depts", "system/Depts", "MENU", 5, "ApartmentOutlined"),
-    (11, 1, "字典管理", "/system/dicts", "system/Dicts", "MENU", 6, "BookOutlined"),
-    (25, 1, "接口权限", "/system/api-permissions", "system/ApiPermissions", "MENU", 7, "ApiOutlined"),
-    (27, 1, "租户管理", "/system/tenants", "system/Tenants", "MENU", 0, "ClusterOutlined"),
-    # Demo 范本（复制用，非业务）
-    (12, None, "Demo 范本", None, None, "CATALOG", 50, "AppstoreOutlined"),
-    (13, 12, "总览范本", "/demo/overview", "demo/OverviewTemplate", "MENU", 1, "FundOutlined"),
-    (14, 12, "查询表范本", "/demo/query-table", "demo/QueryTableTemplate", "MENU", 2, "TableOutlined"),
+    # (id, parent_id, name, path, component, type, sort, icon, permission_code)
+    (1, None, "系统管理", None, None, "CATALOG", 100, "SettingOutlined", None),
+    (2, 1, "账号管理", "/system/users", "system/Users", "MENU", 1, "UserOutlined", None),
+    (3, 1, "角色管理", "/system/roles", "system/Roles", "MENU", 2, "TeamOutlined", None),
+    (4, 1, "菜单管理", "/system/menus", "system/Menus", "MENU", 3, "MenuOutlined", None),
+    (5, None, "驾驶舱", "/dashboards", "dashboard-list/DashboardList", "MENU", 10, "DashboardOutlined", None),
+    (6, None, "AI 助手", "/ai-assistant", "ai-assistant/Assistant", "MENU", 20, "RobotOutlined", None),
+    (7, None, "配置中心", "/configs", "system/Configs", "MENU", 30, "ControlOutlined", None),
+    (8, None, "文件中心", "/files", "system/Files", "MENU", 40, "FolderOutlined", None),
+    (9, 1, "审计日志", "/system/audit", "system/Audit", "MENU", 4, "FileSearchOutlined", None),
+    (10, 1, "部门管理", "/system/depts", "system/Depts", "MENU", 5, "ApartmentOutlined", None),
+    (11, 1, "字典管理", "/system/dicts", "system/Dicts", "MENU", 6, "BookOutlined", None),
+    (25, 1, "接口权限", "/system/api-permissions", "system/ApiPermissions", "MENU", 7, "ApiOutlined", None),
+    (27, 1, "租户管理", "/system/tenants", "system/Tenants", "MENU", 0, "ClusterOutlined", None),
+    # Demo 范本（复制用，非业务；seed 后会进 RETIRED）
+    (12, None, "Demo 范本", None, None, "CATALOG", 50, "AppstoreOutlined", None),
+    (13, 12, "总览范本", "/demo/overview", "demo/OverviewTemplate", "MENU", 1, "FundOutlined", None),
+    (14, 12, "查询表范本", "/demo/query-table", "demo/QueryTableTemplate", "MENU", 2, "TableOutlined", None),
     # 设备分析（本分支主业务；钻取页 /devices/:id 不进侧栏）
-    (15, None, "设备分析", None, None, "CATALOG", 5, "ClusterOutlined"),
-    (16, 15, "采集配置", "/devices/collect", "equipment-analysis/CollectConfig", "MENU", 1, "ApiOutlined"),
-    (17, 15, "设备列表", "/devices", "equipment-analysis/DeviceList", "MENU", 2, "UnorderedListOutlined"),
-    (18, 15, "分析诊断", "/analysis/diagnosis", "equipment-analysis/AnalysisDiagnosis", "MENU", 3, "ExperimentOutlined"),
+    (15, None, "设备分析", None, None, "CATALOG", 5, "ClusterOutlined", None),
+    (16, 15, "采集配置", "/devices/collect", "equipment-analysis/CollectConfig", "MENU", 1, "ApiOutlined", None),
+    (17, 15, "设备列表", "/devices", "equipment-analysis/DeviceList", "MENU", 2, "UnorderedListOutlined", None),
+    (18, 15, "分析诊断", "/analysis/diagnosis", "equipment-analysis/AnalysisDiagnosis", "MENU", 3, "ExperimentOutlined", None),
     # 生产排产 MVP（与设备分析平级，排在其下）
-    (60, None, "生产排产", None, None, "CATALOG", 6, "ScheduleOutlined"),
-    (61, 60, "基础数据", "/scheduling/master", "scheduling/MasterData", "MENU", 1, "TeamOutlined"),
-    (62, 60, "工单管理", "/scheduling/orders", "scheduling/WorkOrders", "MENU", 2, "UnorderedListOutlined"),
-    (63, 60, "排产甘特", "/scheduling/gantt", "scheduling/Gantt", "MENU", 3, "FundOutlined"),
-    (64, 60, "工序报工", "/scheduling/report", "scheduling/Report", "MENU", 4, "ThunderboltOutlined"),
-    (65, 60, "生产日报", "/scheduling/daily", "scheduling/DailyReport", "MENU", 5, "FormOutlined"),
+    (60, None, "生产排产", None, None, "CATALOG", 6, "ScheduleOutlined", None),
+    (61, 60, "基础数据", "/scheduling/master", "scheduling/MasterData", "MENU", 1, "TeamOutlined", None),
+    (62, 60, "工单管理", "/scheduling/orders", "scheduling/WorkOrders", "MENU", 2, "UnorderedListOutlined", None),
+    (63, 60, "排产甘特", "/scheduling/gantt", "scheduling/Gantt", "MENU", 3, "FundOutlined", None),
+    (64, 60, "工序报工", "/scheduling/report", "scheduling/Report", "MENU", 4, "ThunderboltOutlined", None),
+    (65, 60, "生产日报", "/scheduling/daily", "scheduling/DailyReport", "MENU", 5, "FormOutlined", None),
     # 生产进度（全局看板 → 报工/分析 → 基础信息）
-    (80, None, "生产进度", None, None, "CATALOG", 7, "LineChartOutlined"),
-    (91, 80, "全局看板", "/production-progress/cockpit", "production-progress/Cockpit", "MENU", 0, "DashboardOutlined"),
-    (81, 80, "基础信息", "/production-progress/master", "production-progress/BaseInfo", "MENU", 1, "TeamOutlined"),
-    (88, 80, "工单管理", "/production-progress/orders", "production-progress/WorkOrders", "MENU", 2, "UnorderedListOutlined"),
-    (89, 80, "每日报工", "/production-progress/daily", "production-progress/DailyReport", "MENU", 3, "FormOutlined"),
-    (90, 80, "进度分析", "/production-progress/analysis", "production-progress/ProgressAnalysis", "MENU", 4, "FundOutlined"),
-    (92, 80, "多维分析", "/progress-analytics", "progress-analytics/Workbench", "MENU", 5, "ApartmentOutlined"),
-    # 工具箱（前端测算工具，可继续加子菜单）
-    (70, None, "工具箱", None, None, "CATALOG", 8, "ToolOutlined"),
-    (71, 70, "电石质检 ROI", "/tools/calcium-roi", "tools/calcium-roi/CalciumRoi", "MENU", 1, "CalculatorOutlined"),
-    (72, 70, "单位换算", "/tools/unit-converter", "tools/unit-converter/UnitConverter", "MENU", 2, "SwapOutlined"),
+    (80, None, "生产进度", None, None, "CATALOG", 7, "LineChartOutlined", None),
+    (91, 80, "全局看板", "/production-progress/cockpit", "production-progress/Cockpit", "MENU", 0, "DashboardOutlined", None),
+    (81, 80, "基础信息", "/production-progress/master", "production-progress/BaseInfo", "MENU", 1, "TeamOutlined", None),
+    (88, 80, "工单管理", "/production-progress/orders", "production-progress/WorkOrders", "MENU", 2, "UnorderedListOutlined", None),
+    (89, 80, "每日报工", "/production-progress/daily", "production-progress/DailyReport", "MENU", 3, "FormOutlined", None),
+    (90, 80, "进度分析", "/production-progress/analysis", "production-progress/ProgressAnalysis", "MENU", 4, "FundOutlined", None),
+    (92, 80, "多维分析", "/progress-analytics", "progress-analytics/Workbench", "MENU", 5, "ApartmentOutlined", None),
+    # 工具箱（前端测算工具 + 运维工具箱/容量测算）
+    (70, None, "工具箱", None, None, "CATALOG", 8, "ToolOutlined", None),
+    (71, 70, "电石质检 ROI", "/tools/calcium-roi", "tools/calcium-roi/CalciumRoi", "MENU", 1, "CalculatorOutlined", None),
+    (72, 70, "单位换算", "/tools/unit-converter", "tools/unit-converter/UnitConverter", "MENU", 2, "SwapOutlined", None),
+    (73, 70, "运维工具箱", "/tools", "tools/ToolsHub", "MENU", 3, "AppstoreOutlined", None),
+    (74, 70, "容量测算", "/tools/capacity", "tools/CapacityPlanner", "MENU", 4, "CalculatorOutlined", None),
 ]
 
 # 接口权限默认规则已改为：启动时从 FastAPI 路由按 stable_key 自动同步。
@@ -170,6 +188,7 @@ RETIRED_MENU_IDS = [
     86,
     87,  # 生产进度曾拆开的基础信息子菜单 → 已合并为「基础信息」
 ]
+
 
 # 示例部门树（固定 id，便于挂用户）
 # 租户 1（内置样板客户）组织树
@@ -568,10 +587,12 @@ async def _sync_menus_and_permissions(session) -> None:
             if linked is None:
                 session.add(SysRolePermission(role_id=admin_role.id, permission_id=exists.id))
 
-    for mid, parent_id, name, path, component, mtype, sort, icon in MENUS:
+    for mid, parent_id, name, path, component, mtype, sort, icon, permission_code in MENUS:
         exists = (
             await session.execute(select(SysMenu).where(SysMenu.id == mid))
         ).scalar_one_or_none()
+        # BUTTON 不进侧栏导航
+        visible = mtype != "BUTTON"
         if exists is None:
             menu = SysMenu(
                 id=mid,
@@ -582,6 +603,8 @@ async def _sync_menus_and_permissions(session) -> None:
                 type=mtype,
                 sort=sort,
                 icon=icon,
+                visible=visible,
+                permission_code=permission_code,
             )
             session.add(menu)
             await session.flush()
@@ -594,7 +617,8 @@ async def _sync_menus_and_permissions(session) -> None:
             exists.icon = icon
             exists.sort = sort
             exists.type = mtype
-            exists.visible = True
+            exists.visible = visible
+            exists.permission_code = permission_code
             exists.is_deleted = False
             linked = (
                 await session.execute(
@@ -831,6 +855,9 @@ async def seed() -> None:
             await _sync_org_scope_demo(session)
             await _sync_tenants_and_sku_demo(session)
             await _sync_tenant_admin_role(session)
+            from scripts.sync_page_auth import sync_page_auth
+
+            await sync_page_auth(session)
             admin = (
                 await session.execute(
                     select(SysUser).where(SysUser.username == settings.default_admin_username)
@@ -841,7 +868,7 @@ async def seed() -> None:
                 admin.dept_id = None
             await session.commit()
             print(
-                "种子数据已存在，已同步品牌/菜单/部门/租户。"
+                "种子数据已存在，已同步品牌/菜单/pageAuth/部门/租户。"
                 f" 平台管理员 {settings.default_admin_username}（全局，请在顶栏选择代管租户）；"
                 " 客户A tenant_a / tenant_a123（租户2，仅排产）"
             )
@@ -860,7 +887,7 @@ async def seed() -> None:
         await session.flush()
 
         menus: list[SysMenu] = []
-        for mid, parent_id, name, path, component, mtype, sort, icon in MENUS:
+        for mid, parent_id, name, path, component, mtype, sort, icon, permission_code in MENUS:
             menu = SysMenu(
                 id=mid,
                 parent_id=parent_id,
@@ -870,6 +897,8 @@ async def seed() -> None:
                 type=mtype,
                 sort=sort,
                 icon=icon,
+                visible=mtype != "BUTTON",
+                permission_code=permission_code,
             )
             session.add(menu)
             menus.append(menu)
@@ -898,6 +927,7 @@ async def seed() -> None:
         viewer_menu_ids = [5, 6]
         viewer_perm_codes = {
             "dashboard:view",
+            "ai:query",
             "tool:execute",
             "tool:execute:query_metric",
             "skill:execute",
@@ -963,6 +993,10 @@ async def seed() -> None:
                 description="驾驶舱默认刷新间隔（秒）",
             )
         )
+
+        from scripts.sync_page_auth import sync_page_auth
+
+        await sync_page_auth(session)
 
         await session.commit()
         print(

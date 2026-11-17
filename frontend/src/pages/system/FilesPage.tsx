@@ -4,14 +4,17 @@ import { deleteFile, fetchFiles, isFileAnalyzable, type FileItem } from "@/api/f
 import {
   DataTable,
   DeleteAction,
+  EmptyState,
   FileDownloadButton,
   FileUploadButton,
   PageHeader,
   SearchBar,
 } from "@/components/kit";
+import { perm } from "@/auth/types";
 import { usePagination } from "@/hooks/usePagination";
 import { useRequest } from "@/hooks/useRequest";
-import { Permission } from "@/permissions";
+import { pageAuth } from "@/pages/system/FilesPage.auth";
+import { usePermission } from "@/permissions";
 import FileAnalyzeModal from "./FileAnalyzeModal";
 
 function formatSize(size: number) {
@@ -21,6 +24,8 @@ function formatSize(size: number) {
 }
 
 export default function FilesPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [keyword, setKeyword] = useState("");
   const [analyzeFile, setAnalyzeFile] = useState<FileItem | null>(null);
   const { page, pageSize, setFromResult, tablePagination, setPage } = usePagination({
@@ -35,10 +40,11 @@ export default function FilesPage() {
   const { data, loading, run } = useRequest(fetcher, { immediate: false });
 
   useEffect(() => {
+    if (!canView) return;
     void run().then((result) => {
       if (result) setFromResult(result);
     });
-  }, [run, setFromResult]);
+  }, [run, setFromResult, canView]);
 
   const reload = async () => {
     const result = await run();
@@ -55,33 +61,39 @@ export default function FilesPage() {
           setKeyword(v);
           setPage(1);
         }}
-        extra={<FileUploadButton onUploaded={reload} />}
+        extra={<FileUploadButton permission={perm(pageAuth, "upload")} onUploaded={reload} />}
       />
 
-      <DataTable<FileItem>
-        rowKey="id"
-        loading={loading}
-        dataSource={data?.items ?? []}
-        pagination={tablePagination}
-        columns={[
-          { title: "文件名", dataIndex: "original_name" },
-          { title: "类型", dataIndex: "mime_type", width: 180 },
-          {
-            title: "大小",
-            dataIndex: "size",
-            width: 100,
-            render: (v: number) => formatSize(v),
-          },
-          { title: "上传时间", dataIndex: "created_at", width: 180 },
-          {
-            title: "操作",
-            width: 260,
-            render: (_, record) => {
-              const canAnalyze = isFileAnalyzable(record);
-              return (
-                <Space>
-                  <FileDownloadButton fileId={record.id} filename={record.original_name} />
-                  <Permission code="file:view">
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
+        <DataTable<FileItem>
+          rowKey="id"
+          loading={loading}
+          dataSource={data?.items ?? []}
+          pagination={tablePagination}
+          columns={[
+            { title: "文件名", dataIndex: "original_name" },
+            { title: "类型", dataIndex: "mime_type", width: 180 },
+            {
+              title: "大小",
+              dataIndex: "size",
+              width: 100,
+              render: (v: number) => formatSize(v),
+            },
+            { title: "上传时间", dataIndex: "created_at", width: 180 },
+            {
+              title: "操作",
+              width: 260,
+              render: (_, record) => {
+                const canAnalyze = isFileAnalyzable(record);
+                return (
+                  <Space>
+                    <FileDownloadButton
+                      fileId={record.id}
+                      filename={record.original_name}
+                      permission={perm(pageAuth, "view")}
+                    />
                     <Tooltip
                       title={
                         canAnalyze
@@ -99,23 +111,23 @@ export default function FilesPage() {
                         </Button>
                       </span>
                     </Tooltip>
-                  </Permission>
-                  <DeleteAction
-                    permission="file:delete"
-                    title="确认删除文件？"
-                    content={`将删除「${record.original_name}」。`}
-                    successMessage="已删除"
-                    onConfirm={async () => {
-                      await deleteFile(record.id);
-                      await reload();
-                    }}
-                  />
-                </Space>
-              );
+                    <DeleteAction
+                      permission={perm(pageAuth, "delete")}
+                      title="确认删除文件？"
+                      content={`将删除「${record.original_name}」。`}
+                      successMessage="已删除"
+                      onConfirm={async () => {
+                        await deleteFile(record.id);
+                        await reload();
+                      }}
+                    />
+                  </Space>
+                );
+              },
             },
-          },
-        ]}
-      />
+          ]}
+        />
+      )}
 
       <FileAnalyzeModal
         file={analyzeFile}

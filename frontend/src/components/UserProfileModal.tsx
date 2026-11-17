@@ -9,6 +9,7 @@ import UserAvatar from "@/components/kit/UserAvatar";
 import { DEFAULT_AVATAR } from "@/config/avatars";
 import { useAuthStore } from "@/stores/authStore";
 import type { UserInfo } from "@/types";
+import { formatDateTime } from "@/utils/datetime";
 
 const DATA_SCOPE_LABEL: Record<string, string> = {
   ALL: "全部数据",
@@ -187,7 +188,7 @@ export default function UserProfileModal({ open, onClose }: UserProfileModalProp
               {DATA_SCOPE_LABEL[profile?.data_scope || ""] || profile?.data_scope || "-"}
             </Descriptions.Item>
             <Descriptions.Item label="创建时间">
-              {profile?.created_at ? profile.created_at.replace("T", " ").slice(0, 19) : "-"}
+              {formatDateTime(profile?.created_at)}
             </Descriptions.Item>
           </Descriptions>
         </Spin>

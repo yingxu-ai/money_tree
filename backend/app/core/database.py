@@ -52,6 +52,11 @@ async def _ensure_sqlite_columns(conn) -> None:
     if columns and "avatar_url" not in columns:
         await conn.execute(text("ALTER TABLE sys_user ADD COLUMN avatar_url VARCHAR(255)"))
 
+    menu_result = await conn.execute(text("PRAGMA table_info(sys_menu)"))
+    menu_columns = {row[1] for row in menu_result.fetchall()}
+    if menu_columns and "permission_code" not in menu_columns:
+        await conn.execute(text("ALTER TABLE sys_menu ADD COLUMN permission_code VARCHAR(128)"))
+
     api_info = await conn.execute(text("PRAGMA table_info(sys_api_permission)"))
     api_cols = {row[1] for row in api_info.fetchall()}
     if api_cols:
@@ -68,10 +73,51 @@ async def _ensure_sqlite_columns(conn) -> None:
         await conn.execute(text("ALTER TABLE sys_tenant ADD COLUMN factory_code VARCHAR(32)"))
 
 
+async def _ensure_mysql_columns(conn) -> None:
+    """MySQL create_all 同样不加列，启动时按需 ALTER。"""
+    if not settings.is_mysql:
+        return
+
+    async def _cols(table: str) -> set[str]:
+        result = await conn.execute(
+            text(
+                "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
+                "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t"
+            ),
+            {"t": table},
+        )
+        return {row[0] for row in result.fetchall()}
+
+    user_cols = await _cols("sys_user")
+    if user_cols:
+        if "dept_id" not in user_cols:
+            await conn.execute(text("ALTER TABLE sys_user ADD COLUMN dept_id INT NULL"))
+        if "avatar_url" not in user_cols:
+            await conn.execute(text("ALTER TABLE sys_user ADD COLUMN avatar_url VARCHAR(255) NULL"))
+
+    menu_cols = await _cols("sys_menu")
+    if menu_cols and "permission_code" not in menu_cols:
+        await conn.execute(text("ALTER TABLE sys_menu ADD COLUMN permission_code VARCHAR(128) NULL"))
+
+    api_cols = await _cols("sys_api_permission")
+    if api_cols:
+        if "stable_key" not in api_cols:
+            await conn.execute(
+                text("ALTER TABLE sys_api_permission ADD COLUMN stable_key VARCHAR(255) NULL DEFAULT ''")
+            )
+        if "menu_id" not in api_cols:
+            await conn.execute(text("ALTER TABLE sys_api_permission ADD COLUMN menu_id INT NULL"))
+
+    tenant_cols = await _cols("sys_tenant")
+    if tenant_cols and "factory_code" not in tenant_cols:
+        await conn.execute(text("ALTER TABLE sys_tenant ADD COLUMN factory_code VARCHAR(32) NULL"))
+
+
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
         await _ensure_sqlite_columns(conn)
+        await _ensure_mysql_columns(conn)
 
 
 async def get_session() -> AsyncGenerator[AsyncSession, None]:

@@ -5,6 +5,7 @@ import {
   AppstoreOutlined,
   BookOutlined,
   CalculatorOutlined,
+  CloudServerOutlined,
   ClusterOutlined,
   ControlOutlined,
   DashboardOutlined,
@@ -71,6 +72,7 @@ const iconMap: Record<string, React.ReactNode> = {
   ScheduleOutlined: <ScheduleOutlined />,
   ToolOutlined: <ToolOutlined />,
   CalculatorOutlined: <CalculatorOutlined />,
+  CloudServerOutlined: <CloudServerOutlined />,
 };
 
 function toMenuItems(nodes: MenuNode[]): Array<{

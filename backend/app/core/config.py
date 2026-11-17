@@ -82,12 +82,18 @@ class Settings(BaseSettings):
         return self.database_url.startswith("sqlite")
 
     @property
+    def is_mysql(self) -> bool:
+        return self.database_url.startswith("mysql")
+
+    @property
     def sync_database_url(self) -> str:
         url = self.database_url
         if url.startswith("sqlite+aiosqlite"):
             return url.replace("sqlite+aiosqlite", "sqlite", 1)
         if url.startswith("postgresql+asyncpg"):
             return url.replace("postgresql+asyncpg", "postgresql+psycopg", 1)
+        if url.startswith("mysql+aiomysql"):
+            return url.replace("mysql+aiomysql", "mysql+pymysql", 1)
         return url
 
     def branding_defaults(self) -> dict[str, str]:

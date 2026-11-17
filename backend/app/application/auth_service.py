@@ -123,7 +123,11 @@ class AuthService:
             .where(SysMenu.is_deleted.is_(False), SysMenu.visible.is_(True))
             .order_by(SysMenu.sort, SysMenu.id)
         )
-        menus = [m for m in menus_result.scalars().all() if m.id in allowed_menu_ids]
+        menus = [
+            m
+            for m in menus_result.scalars().all()
+            if m.id in allowed_menu_ids and m.type != "BUTTON"
+        ]
 
         # 按租户 SKU 再裁一刀（模式 B）。平台运维账号始终看全量菜单，
         # 代管租户只影响业务数据，不能把「系统管理」裁掉。

@@ -1,29 +1,33 @@
-import { Form, Input, InputNumber, Select, Space } from "antd";
-import { useEffect, useState } from "react";
+import { BookOutlined } from "@ant-design/icons";
+import { Card, Form, Input, InputNumber, Select, Space, Tree, Typography } from "antd";
+import type { DataNode } from "antd/es/tree";
+import { useEffect, useMemo, useState } from "react";
 import {
-  createDictItem,
-  createDictType,
-  deleteDictItem,
-  deleteDictType,
   fetchDictItems,
   fetchDictTypes,
   updateDictItem,
   updateDictType,
 } from "@/api/system";
 import {
-  AuthButton,
   DataTable,
-  DeleteAction,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
   notifySuccess,
 } from "@/components/kit";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/DictsPage.auth";
+import { usePermission } from "@/permissions";
 import type { DictItemRow, DictTypeItem } from "@/types";
 
 export default function DictsPage() {
+  const { hasPermission } = usePermission();
+  const canViewType = hasPermission(perm(pageAuth, "type.view"));
+  const canViewItem = hasPermission(perm(pageAuth, "item.view"));
   const [loading, setLoading] = useState(true);
+  const [itemsLoading, setItemsLoading] = useState(false);
   const [types, setTypes] = useState<DictTypeItem[]>([]);
   const [items, setItems] = useState<DictItemRow[]>([]);
   const [selectedTypeId, setSelectedTypeId] = useState<number | null>(null);
@@ -34,7 +38,37 @@ export default function DictsPage() {
   const [typeForm] = Form.useForm();
   const [itemForm] = Form.useForm();
 
+  const selectedType = useMemo(
+    () => types.find((t) => t.id === selectedTypeId) ?? null,
+    [types, selectedTypeId],
+  );
+
+  const treeData: DataNode[] = useMemo(
+    () =>
+      types.map((t) => ({
+        key: String(t.id),
+        title: (
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            <BookOutlined />
+            <span>
+              <Typography.Text strong>{t.name}</Typography.Text>
+              <Typography.Text type="secondary" style={{ marginLeft: 8, fontSize: 12 }}>
+                {t.code}
+              </Typography.Text>
+            </span>
+          </span>
+        ),
+        isLeaf: true,
+      })),
+    [types],
+  );
+
   const loadTypes = async () => {
+    if (!canViewType) {
+      setTypes([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const data = await fetchDictTypes();
@@ -50,20 +84,27 @@ export default function DictsPage() {
   };
 
   const loadItems = async (typeId: number | null) => {
-    if (typeId == null) {
+    if (!canViewItem || typeId == null) {
       setItems([]);
       return;
     }
-    setItems(await fetchDictItems({ type_id: typeId }));
+    setItemsLoading(true);
+    try {
+      setItems(await fetchDictItems({ type_id: typeId }));
+    } finally {
+      setItemsLoading(false);
+    }
   };
 
   useEffect(() => {
-    loadTypes();
-  }, []);
+    void loadTypes();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canViewType]);
 
   useEffect(() => {
-    loadItems(selectedTypeId);
-  }, [selectedTypeId]);
+    void loadItems(selectedTypeId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedTypeId, canViewItem]);
 
   const closeType = () => {
     setTypeOpen(false);
@@ -79,185 +120,162 @@ export default function DictsPage() {
 
   return (
     <div>
-      <PageHeader title="字典管理" />
-      <div style={{ display: "grid", gridTemplateColumns: "360px 1fr", gap: 16 }}>
-        <div>
-          <div style={{ marginBottom: 12 }}>
-            <AuthButton
-              type="primary"
-              permission="dict:create"
-              onClick={() => {
-                setEditingType(null);
-                typeForm.resetFields();
-                setTypeOpen(true);
-              }}
-            >
-              新增类型
-            </AuthButton>
-          </div>
-          <DataTable<DictTypeItem>
-            rowKey="id"
-            loading={loading}
-            dataSource={types}
-            size="small"
-            pagination={false}
-            rowSelection={{
-              type: "radio",
-              selectedRowKeys: selectedTypeId != null ? [selectedTypeId] : [],
-              onChange: (keys) => setSelectedTypeId((keys[0] as number) ?? null),
-            }}
-            onRow={(record) => ({
-              onClick: () => setSelectedTypeId(record.id),
-            })}
-            columns={[
-              { title: "名称", dataIndex: "name" },
-              { title: "编码", dataIndex: "code" },
-              {
-                title: "操作",
-                width: 120,
-                render: (_, record) => (
-                  <Space>
-                    <EditAction
-                      permission="dict:update"
-                      stopPropagation
-                      onClick={() => {
-                        setEditingType(record);
-                        typeForm.setFieldsValue(record);
-                        setTypeOpen(true);
-                      }}
-                    />
-                    <DeleteAction
-                      permission="dict:delete"
-                      stopPropagation
-                      title="确认删除字典类型？"
-                      content={`将删除「${record.name}」，请先清空字典项。`}
-                      onConfirm={async () => {
-                        await deleteDictType(record.id);
-                        await loadTypes();
-                      }}
-                    >
-                      删
-                    </DeleteAction>
-                  </Space>
-                ),
-              },
-            ]}
-          />
-        </div>
+      <PageHeader
+        title="字典管理"
+        subtitle="左侧选类型，右侧可改显示名称等；选项由代码种子维护，不可新增/删除"
+      />
+      <div style={{ display: "grid", gridTemplateColumns: "300px 1fr", gap: 16, minHeight: 480 }}>
+        <Card
+          size="small"
+          title="字典类型"
+          styles={{ body: { padding: 12, minHeight: 400 } }}
+        >
+          {!canViewType ? (
+            <EmptyState description="无查看类型权限" />
+          ) : loading ? (
+            <EmptyState description="加载中…" />
+          ) : types.length === 0 ? (
+            <EmptyState description="暂无类型" />
+          ) : (
+            <>
+              <Tree
+                blockNode
+                selectedKeys={selectedTypeId != null ? [String(selectedTypeId)] : []}
+                treeData={treeData}
+                onSelect={(keys) => {
+                  const key = keys[0];
+                  setSelectedTypeId(key != null ? Number(key) : null);
+                }}
+              />
+              {selectedType && (
+                <Space style={{ marginTop: 12 }} wrap>
+                  <EditAction
+                    permission={perm(pageAuth, "type.update")}
+                    onClick={() => {
+                      setEditingType(selectedType);
+                      typeForm.setFieldsValue(selectedType);
+                      setTypeOpen(true);
+                    }}
+                  />
+                </Space>
+              )}
+            </>
+          )}
+        </Card>
 
-        <div>
-          <div style={{ marginBottom: 12 }}>
-            <AuthButton
-              type="primary"
-              permission="dict:create"
-              disabled={selectedTypeId == null}
-              onClick={() => {
-                setEditingItem(null);
-                itemForm.resetFields();
-                setItemOpen(true);
-              }}
-            >
-              新增字典项
-            </AuthButton>
-          </div>
-          <DataTable<DictItemRow>
-            rowKey="id"
-            dataSource={items}
-            columns={[
-              { title: "标签", dataIndex: "label" },
-              { title: "值", dataIndex: "value" },
-              { title: "排序", dataIndex: "sort", width: 80 },
-              {
-                title: "状态",
-                dataIndex: "status",
-                render: (v) => <StatusTag value={v} typeCode="common_status" />,
-              },
-              {
-                title: "操作",
-                render: (_, record) => (
-                  <Space>
+        <Card
+          size="small"
+          title={
+            selectedType
+              ? `字典项 · ${selectedType.name}`
+              : "字典项"
+          }
+          extra={
+            selectedType ? (
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                编码 {selectedType.code}
+              </Typography.Text>
+            ) : null
+          }
+          styles={{ body: { padding: 12, minHeight: 400 } }}
+        >
+          {!selectedType ? (
+            <EmptyState description="请先在左侧选择一个字典类型" />
+          ) : !canViewItem ? (
+            <EmptyState description="无查看字典项权限" />
+          ) : (
+            <DataTable<DictItemRow>
+              rowKey="id"
+              loading={itemsLoading}
+              dataSource={items}
+              emptyText="该类型下暂无选项"
+              columns={[
+                { title: "显示名称", dataIndex: "label" },
+                { title: "存储值", dataIndex: "value" },
+                { title: "排序", dataIndex: "sort", width: 80 },
+                {
+                  title: "状态",
+                  dataIndex: "status",
+                  width: 100,
+                  render: (v) => <StatusTag value={v} typeCode="common_status" />,
+                },
+                {
+                  title: "操作",
+                  width: 100,
+                  render: (_, record) => (
                     <EditAction
-                      permission="dict:update"
+                      permission={perm(pageAuth, "item.update")}
                       onClick={() => {
                         setEditingItem(record);
                         itemForm.setFieldsValue(record);
                         setItemOpen(true);
                       }}
                     />
-                    <DeleteAction
-                      permission="dict:delete"
-                      title="确认删除字典项？"
-                      content={`将删除「${record.label}」。`}
-                      onConfirm={async () => {
-                        await deleteDictItem(record.id);
-                        await loadItems(selectedTypeId);
-                      }}
-                    />
-                  </Space>
-                ),
-              },
-            ]}
-          />
-        </div>
+                  ),
+                },
+              ]}
+            />
+          )}
+        </Card>
       </div>
 
       <FormModal
-        title={editingType ? "编辑字典类型" : "新增字典类型"}
+        title="编辑字典类型"
         open={typeOpen}
         form={typeForm}
         onCancel={closeType}
         onOk={async () => {
+          if (!editingType) return;
           const values = await typeForm.validateFields();
-          if (editingType) {
-            await updateDictType(editingType.id, values);
-            notifySuccess("更新成功");
-          } else {
-            await createDictType(values);
-            notifySuccess("创建成功");
-          }
+          await updateDictType(editingType.id, values);
+          notifySuccess("更新成功");
           closeType();
-          loadTypes();
+          await loadTypes();
         }}
       >
-        {!editingType && (
-          <Form.Item name="code" label="编码" rules={[{ required: true }]}>
-            <Input />
-          </Form.Item>
-        )}
+        <Form.Item label="编码">
+          <Input value={editingType?.code} disabled />
+        </Form.Item>
         <Form.Item name="name" label="名称" rules={[{ required: true }]}>
-          <Input />
+          <Input placeholder="例如 用户状态" />
         </Form.Item>
         <Form.Item name="description" label="说明">
-          <Input.TextArea rows={2} />
+          <Input.TextArea rows={2} placeholder="用途说明，方便同事理解" />
         </Form.Item>
         <Form.Item name="status" label="状态" initialValue="active">
-          <Select options={[{ value: "active", label: "启用" }, { value: "disabled", label: "禁用" }]} />
+          <Select
+            options={[
+              { value: "active", label: "启用" },
+              { value: "disabled", label: "禁用" },
+            ]}
+          />
         </Form.Item>
       </FormModal>
 
       <FormModal
-        title={editingItem ? "编辑字典项" : "新增字典项"}
+        title={`编辑选项${selectedType ? ` · ${selectedType.name}` : ""}`}
         open={itemOpen}
         form={itemForm}
         onCancel={closeItem}
         onOk={async () => {
+          if (!editingItem) return;
           const values = await itemForm.validateFields();
-          if (editingItem) {
-            await updateDictItem(editingItem.id, values);
-            notifySuccess("更新成功");
-          } else {
-            await createDictItem({ ...values, type_id: selectedTypeId });
-            notifySuccess("创建成功");
-          }
+          const { value: _value, ...payload } = values;
+          await updateDictItem(editingItem.id, payload);
+          notifySuccess("更新成功");
           closeItem();
-          loadItems(selectedTypeId);
+          await loadItems(selectedTypeId);
         }}
       >
-        <Form.Item name="label" label="标签" rules={[{ required: true }]}>
-          <Input />
+        <Form.Item name="label" label="显示名称" rules={[{ required: true }]} extra="界面上给人看的文字">
+          <Input placeholder="例如 启用" />
         </Form.Item>
-        <Form.Item name="value" label="值" rules={[{ required: true }]}>
-          <Input />
+        <Form.Item
+          name="value"
+          label="存储值"
+          extra="写入数据库的值，由代码维护，不可修改"
+        >
+          <Input disabled />
         </Form.Item>
         <Form.Item name="sort" label="排序" initialValue={0}>
           <InputNumber style={{ width: "100%" }} />
@@ -266,7 +284,12 @@ export default function DictsPage() {
           <Input />
         </Form.Item>
         <Form.Item name="status" label="状态" initialValue="active">
-          <Select options={[{ value: "active", label: "启用" }, { value: "disabled", label: "禁用" }]} />
+          <Select
+            options={[
+              { value: "active", label: "启用" },
+              { value: "disabled", label: "禁用" },
+            ]}
+          />
         </Form.Item>
       </FormModal>
     </div>

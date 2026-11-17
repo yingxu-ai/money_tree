@@ -1,5 +1,5 @@
 import { Form, Input, Select, Space, Tag } from "antd";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { createUser, deleteUser, fetchRoles, fetchUsers, updateUser } from "@/api/system";
 import {
   AuthButton,
@@ -8,26 +8,47 @@ import {
   DeptTreeSelect,
   DictSelect,
   EditAction,
+  EmptyState,
   FormModal,
   PageHeader,
   StatusTag,
 } from "@/components/kit";
 import OperatingTenantBanner from "@/components/OperatingTenantBanner";
 import { useMutation } from "@/hooks/useMutation";
+import { usePagination } from "@/hooks/usePagination";
 import { useRequest } from "@/hooks/useRequest";
+import { perm } from "@/auth/types";
+import { pageAuth } from "@/pages/system/UsersPage.auth";
+import { usePermission } from "@/permissions";
 import type { RoleItem, UserItem } from "@/types";
 
 export default function UsersPage() {
+  const { hasPermission } = usePermission();
+  const canView = hasPermission(perm(pageAuth, "view"));
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<UserItem | null>(null);
   const [form] = Form.useForm();
+  const { page, pageSize, setFromResult, tablePagination } = usePagination({ pageSize: 20 });
 
+  const fetcher = useCallback(() => fetchUsers(page, pageSize), [page, pageSize]);
   const {
     data: userPage,
     loading,
-    refresh,
-  } = useRequest(() => fetchUsers(), { immediate: true });
+    run,
+  } = useRequest(fetcher, { immediate: false });
   const { data: roles = [] } = useRequest(fetchRoles);
+
+  useEffect(() => {
+    if (!canView) return;
+    void run().then((result) => {
+      if (result) setFromResult(result);
+    });
+  }, [run, setFromResult, canView]);
+
+  const refresh = async () => {
+    const result = await run();
+    if (result) setFromResult(result);
+  };
 
   const users = userPage?.items ?? [];
 
@@ -64,7 +85,7 @@ export default function UsersPage() {
         extra={
           <AuthButton
             type="primary"
-            permission="user:create"
+            permission={perm(pageAuth, "create")}
             onClick={() => {
               setEditing(null);
               form.resetFields();
@@ -75,10 +96,14 @@ export default function UsersPage() {
           </AuthButton>
         }
       />
+      {!canView ? (
+        <EmptyState description="无查看权限" />
+      ) : (
       <DataTable<UserItem>
         rowKey="id"
         loading={loading}
         dataSource={users}
+        pagination={tablePagination}
         columns={[
           { title: "账号", dataIndex: "username" },
           { title: "显示名", dataIndex: "display_name" },
@@ -107,7 +132,7 @@ export default function UsersPage() {
             render: (_, record) => (
               <Space>
                 <EditAction
-                  permission="user:update"
+                  permission={perm(pageAuth, "update")}
                   onClick={() => {
                     setEditing(record);
                     form.setFieldsValue({
@@ -122,7 +147,7 @@ export default function UsersPage() {
                   }}
                 />
                 <DeleteAction
-                  permission="user:delete"
+                  permission={perm(pageAuth, "delete")}
                   title="确认删除账号？"
                   content={`将删除账号「${record.username}」。`}
                   onConfirm={async () => {
@@ -135,6 +160,7 @@ export default function UsersPage() {
           },
         ]}
       />
+      )}
 
       <FormModal
         title={editing ? "编辑账号" : "新增账号"}
