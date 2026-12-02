@@ -14,6 +14,7 @@ import {
   FolderOutlined,
   FormOutlined,
   FundOutlined,
+  FundProjectionScreenOutlined,
   LineChartOutlined,
   MenuFoldOutlined,
   MenuOutlined,
@@ -23,6 +24,7 @@ import {
   SettingOutlined,
   TableOutlined,
   TeamOutlined,
+  SwapOutlined,
   ThunderboltOutlined,
   ToolOutlined,
   UnorderedListOutlined,
@@ -60,6 +62,7 @@ const iconMap: Record<string, React.ReactNode> = {
   BookOutlined: <BookOutlined />,
   AppstoreOutlined: <AppstoreOutlined />,
   FundOutlined: <FundOutlined />,
+  FundProjectionScreenOutlined: <FundProjectionScreenOutlined />,
   TableOutlined: <TableOutlined />,
   ClusterOutlined: <ClusterOutlined />,
   ApiOutlined: <ApiOutlined />,
@@ -73,6 +76,7 @@ const iconMap: Record<string, React.ReactNode> = {
   ToolOutlined: <ToolOutlined />,
   CalculatorOutlined: <CalculatorOutlined />,
   CloudServerOutlined: <CloudServerOutlined />,
+  SwapOutlined: <SwapOutlined />,
 };
 
 function toMenuItems(nodes: MenuNode[]): Array<{

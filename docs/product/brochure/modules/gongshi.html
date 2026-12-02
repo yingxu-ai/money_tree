@@ -3,50 +3,44 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>工视 · 生产进度模块 — 元启·工小智</title>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <title>工视 · 生产进度 — 元启·工小智 产品说明书</title>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="_shared.css" />
   <style>
     .hero-bg { --hero-img: url("assets/gongxiaozhi-dual.jpg"); }
     .mock {
       background: #fff;
       border: 1px solid var(--line);
-      border-radius: 8px;
+      border-radius: 10px;
       overflow: hidden;
-      box-shadow: 0 8px 28px rgba(20, 35, 58, 0.06);
+      box-shadow: 0 10px 36px rgba(20, 35, 58, 0.07);
     }
     .mock-bar {
-      display: flex; align-items: center; justify-content: space-between;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
       padding: 10px 14px; background: #f1f5f9; border-bottom: 1px solid var(--line);
       font-size: 12px; color: var(--ink-soft); font-weight: 600;
     }
+    .mock-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); background: #f8fafc; }
+    .mock-tabs span {
+      padding: 10px 16px; font-size: 13px; font-weight: 600; color: var(--ink-soft); border-bottom: 2px solid transparent;
+    }
+    .mock-tabs span.on { color: var(--steel); border-bottom-color: var(--teal); background: #fff; }
     .mock-body { padding: 14px; }
     .mock-kpis {
-      display: grid; grid-template-columns: 1.2fr 1fr; gap: 10px; margin-bottom: 12px;
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 12px;
     }
-    @media (max-width: 640px) { .mock-kpis { grid-template-columns: 1fr; } }
+    @media (max-width: 720px) { .mock-kpis { grid-template-columns: 1fr 1fr; } }
     .mock-kpi {
-      border: 1px solid var(--line); border-radius: 6px; padding: 12px;
+      border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px;
       background: linear-gradient(180deg, #fbfdff, #fff);
     }
     .mock-kpi .t { font-size: 12px; color: var(--ink-soft); margin-bottom: 8px; }
-    .mock-kpi .row { display: flex; gap: 10px; }
-    .mock-kpi .cell { flex: 1; }
-    .mock-kpi .n { font-size: 22px; font-weight: 700; color: var(--steel); line-height: 1.1; }
+    .mock-kpi .n { font-size: 26px; font-weight: 800; color: var(--steel); line-height: 1.1; }
     .mock-kpi .n.warn { color: #b45309; }
     .mock-kpi .n.bad { color: #b91c1c; }
     .mock-kpi .n.ok { color: var(--teal); }
-    .mock-kpi .l { font-size: 11px; color: var(--ink-soft); margin-top: 2px; }
-    .mock-kpi .sub { font-size: 11px; color: var(--ink-soft); margin-top: 8px; }
-    .mock-alerts { display: grid; gap: 6px; margin-bottom: 12px; }
-    .mock-alert {
-      display: flex; justify-content: space-between; align-items: center; gap: 8px;
-      padding: 8px 10px; border-radius: 5px; font-size: 12px;
-    }
-    .mock-alert.e { background: #fef2f2; color: #991b1b; }
-    .mock-alert.w { background: #fff7ed; color: #9a3412; }
-    .mock-alert.i { background: #ecfdf5; color: #065f46; }
-    .mock-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .mock-kpi .l { font-size: 11px; color: var(--ink-soft); margin-top: 4px; }
+    .mock-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     .mock-table th {
       text-align: left; padding: 8px 6px; color: var(--ink-soft); font-weight: 600;
       border-bottom: 1px solid var(--line); background: #f8fafc;
@@ -58,7 +52,22 @@
     .pill.red { background: #fee2e2; color: #b91c1c; }
     .pill.orange { background: #ffedd5; color: #c2410c; }
     .pill.green { background: #d1fae5; color: #047857; }
+    .pill.blue { background: #dbeafe; color: #1d4ed8; }
     .pill.gray { background: #e2e8f0; color: #475569; }
+    .order-cards {
+      display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; margin-top: 10px;
+    }
+    @media (max-width: 800px) { .order-cards { grid-template-columns: 1fr; } }
+    .order-card {
+      border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: #fff;
+    }
+    .order-card .head { font-weight: 700; color: var(--steel); margin-bottom: 6px; font-size: 13px; }
+    .order-card .meta { font-size: 11px; color: var(--ink-soft); margin-bottom: 8px; }
+    .bar {
+      height: 6px; border-radius: 99px; background: #e2e8f0; overflow: hidden; margin: 6px 0 4px;
+    }
+    .bar > i { display: block; height: 100%; background: var(--teal); border-radius: 99px; }
+    .bar.hot > i { background: #b45309; }
     .scene-grid {
       display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 18px;
     }
@@ -92,12 +101,41 @@
     }
     @media (max-width: 720px) { .value-strip { grid-template-columns: 1fr; } }
     .value-strip .card strong { display: block; margin-bottom: 6px; color: var(--steel); }
+    .hook {
+      margin-top: 22px; padding: 22px 24px; border-radius: 10px;
+      background: linear-gradient(120deg, #14233a 0%, #1e3a5f 55%, #0f766e 100%);
+      color: #fff;
+    }
+    .hook h3 { margin: 0 0 8px; color: #fff; font-size: 1.25rem; }
+    .hook p { margin: 0; color: rgba(255,255,255,0.88); max-width: 46em; }
+    .dual {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 16px;
+    }
+    @media (max-width: 800px) { .dual { grid-template-columns: 1fr; } }
+    .dual .panel { margin-top: 0; border-radius: 8px; }
+    .dual .panel h3 { display: flex; align-items: center; gap: 8px; }
+    .quote {
+      margin: 18px 0 0; padding: 16px 18px; border-left: 4px solid var(--teal);
+      background: #f0fdfa; color: var(--steel); font-weight: 600; font-size: 1.02rem;
+    }
+    .exc-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px;
+    }
+    @media (max-width: 800px) { .exc-grid { grid-template-columns: 1fr 1fr; } }
+    .exc {
+      border-radius: 8px; padding: 12px; border: 1px solid;
+      font-size: 12px;
+    }
+    .exc.high { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+    .exc.mid { background: #fffbeb; border-color: #fde68a; color: #92400e; }
+    .exc.pend { background: #eff6ff; border-color: #bfdbfe; color: #1e40af; }
+    .exc .c { font-size: 22px; font-weight: 800; margin-top: 4px; }
   </style>
 </head>
 <body>
   <div class="topbar no-print">
     <div class="topbar-inner">
-      <a class="logo" href="../index.html">元启·工小智 <span>工视</span></a>
+      <a class="logo" href="../index.html">元启·工小智 <span>工视说明书</span></a>
       <nav class="nav">
         <a href="zhipai.html">智排</a>
         <a class="on" href="gongshi.html">工视</a>
@@ -114,12 +152,13 @@
   <header class="hero">
     <div class="hero-bg" aria-hidden="true"></div>
     <div class="hero-content">
-      <div class="eyebrow">元启·工小智 · 能力域单册</div>
-      <h1>工视 <span class="tag">可售</span></h1>
-      <p class="lead">生产进度模块 — 几秒钟看清：订单做到哪一步、卡在谁手里、能不能按期交货。工人微信小程序报工，厂长与负责人手机也能看；先试用三个月，好用再付款。</p>
+      <div class="eyebrow">元启·工小智 · 工视产品说明书</div>
+      <h1>工视 <span class="tag">可售 · 已上线</span></h1>
+      <p class="lead">把车间进度变成<strong>可看、可追、敢信</strong>的经营与调度语言——合格口径统一、离散与流水线同框、报工即证据。不是再堆一张大表，而是让厂长 5 秒知道风险、主任 5 秒知道追谁。</p>
       <div class="hero-meta">
         <span>合同物料：生产进度模块（工视）</span>
-        <span>小程序报工 · 手机看板 · 试用三个月好用再付款</span>
+        <span>经营驾驶舱 · 生产驾驶舱 · 每日报工 · 进度分析</span>
+        <span>离散 + 流水线 · 多租户 SaaS</span>
       </div>
     </div>
   </header>
@@ -127,356 +166,332 @@
   <section class="no-print" style="padding-top:28px;padding-bottom:0">
     <div class="wrap">
       <nav class="toc" aria-label="本页目录">
-        <a href="#pain">痛点场景</a>
-        <a href="#value">交付价值</a>
-        <a href="#screen">全局看板</a>
-        <a href="#loop">能力闭环</a>
-        <a href="#roles">角色与动作</a>
-        <a href="#scenes">典型场景</a>
-        <a href="#diff">差异对比</a>
-        <a href="#mobile">手机与小程序</a>
-        <a href="#fit">适用自检</a>
-        <a href="#trial">试用再付款</a>
+        <a href="#hook">一眼价值</a>
+        <a href="#pain">痛点</a>
+        <a href="#dual">双驾驶舱</a>
+        <a href="#quality">合格口径</a>
+        <a href="#loop">现场闭环</a>
+        <a href="#modes">两种生产模式</a>
+        <a href="#roles">角色</a>
+        <a href="#diff">对比</a>
+        <a href="#fit">适用</a>
+        <a href="#cta">下一步</a>
       </nav>
+    </div>
+  </section>
+
+  <section id="hook" class="band">
+    <div class="wrap">
+      <div class="sec-label">00 · 为什么眼前一亮</div>
+      <h2>工厂真正想买的，不是「又一个系统」</h2>
+      <div class="prose">
+        <p>客户催交期时，你敢不敢直接说「合格还差 35 件，抛光卡了两天」？工视把这句话背后的数据，从微信群、口头、Excel，变成<strong>同一套可下钻的进度事实</strong>。</p>
+      </div>
+      <div class="value-strip">
+        <div class="card"><strong>看得懂</strong><p>经营看结果风险，生产看今日调度——两舱各司其职，不混成一锅粥。</p></div>
+        <div class="card"><strong>敢相信</strong><p>进度认<strong>质检合格</strong>，不用工序加总冒充完成率；没质检就不虚构合格数。</p></div>
+        <div class="card"><strong>追得动</strong><p>停滞订单、未报工序、待审报工、质量异常——点进去就能处理。</p></div>
+      </div>
+      <p class="quote">一句话卖点：报工进系统，合格进经营，异常进待办——交期不再靠吼。</p>
     </div>
   </section>
 
   <section id="pain">
     <div class="wrap">
-      <div class="sec-label">01 · 为什么需要工视</div>
-      <h2>生产进度不透明，最直接的焦虑</h2>
-      <div class="prose">
-        <p>订单下到车间后，做到哪一步了、卡在谁手里、能不能按期交货，往往靠<strong>打电话追问</strong>或车间主任<strong>凭记忆回答</strong>。系统里也许有工单表、Excel 里也许有产量，但我们要的不是「再多一张表」，而是<strong>几秒内的结论</strong>。</p>
-      </div>
+      <div class="sec-label">01 · 车间里最贵的成本</div>
+      <h2>看不见的进度，每天都在烧钱</h2>
       <div class="grid-2">
-        <div class="card pain"><strong>追问成本高</strong><p>负责人一问交期，主任要找班长、班长要喊工人；信息层层转述，口径还不统一。</p><p class="sub">后果：决策慢半拍，客户电话不敢接。</p></div>
-        <div class="card pain"><strong>卡点看不见</strong><p>人没报、报了没审、末道产量没确认，进度「停了」却没人发现。</p><p class="sub">后果：拖到临期才加班，质量与成本双崩。</p></div>
-        <div class="card pain"><strong>报工两张皮</strong><p>纸质日报、微信群截图、口头报数；统计靠月底汇总，无法支撑当日调度。</p><p class="sub">后果：产量心里没底，奖金与考核难落地。</p></div>
-        <div class="card pain"><strong>上大系统门槛高</strong><p>完整 MES / IoT 采集贵、改造周期长，「看得见进度」的需求被一起吓退。</p><p class="sub">后果：继续靠吼，问题年年一样。</p></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="band" id="value">
-    <div class="wrap">
-      <div class="sec-label">02 · 单买即可交付的价值</div>
-      <h2>不依赖设备联网，也能先把「进度」立住</h2>
-      <div class="prose">
-        <p>工视抓住一件事：用<strong>人报工 + 主任确认 + 成品确认</strong>形成可信进度，再浓缩成扫一眼就能看明白的全局看板。设备健康、精密排产可以以后再上；今天先解决「看不见」。</p>
-      </div>
-      <div class="value-strip">
-        <div class="card"><strong>几秒看清风险</strong><p>逾期 / 临期 / 正常一屏分色；异常待办直接跳到该处理的地方。电脑、手机都能看。</p></div>
-        <div class="card"><strong>当下谁在做</strong><p>在制清单看清：工单、工序、人、机、已确认量、距交期。</p></div>
-        <div class="card"><strong>现场敢报、主任敢审</strong><p>工人微信小程序报工；主任可驳回写原因；成品建议量可改（含半件）。</p></div>
+        <div class="card pain"><strong>交期靠猜</strong><p>「差不多做完了」无法对客户与老板负责；真正缺口要等到成品入库才露馅。</p><p class="sub">工视：成品合格 ÷ 计划，缺口一眼可见。</p></div>
+        <div class="card pain"><strong>工序热闹 ≠ 订单完成</strong><p>离散厂天天报工很忙，订单却零入库；流水线圈数很多，不良却堆着。</p><p class="sub">工视：成品进度与工序进度分列，不再混淆。</p></div>
+        <div class="card pain"><strong>多产品混成一个数</strong><p>全厂「今日计划 500 / 完成 326」没有管理意义——产品不同，件数不可比。</p><p class="sub">工视：按产品拆开看报工与合格。</p></div>
+        <div class="card pain"><strong>异常靠运气发现</strong><p>谁停了、哪道工序没报、哪条线不良升了，往往临期才知道。</p><p class="sub">工视：异常分级汇总，可点进订单/日报。</p></div>
       </div>
 
       <div class="before-after">
         <div class="ba-card before">
           <h3>以前</h3>
           <ul>
-            <li>提问交期 → 打电话</li>
-            <li>主任凭记忆报「差不多」</li>
-            <li>月底才知道产量对不对</li>
-            <li>驳回靠口头，工人不知道错在哪</li>
+            <li>催交期 → 打电话 / 微信群</li>
+            <li>主任凭感觉说「差不多」</li>
+            <li>工序产量当完成率</li>
+            <li>月底才扯清合格与不良</li>
           </ul>
         </div>
         <div class="ba-arrow" aria-hidden="true">→</div>
         <div class="ba-card after">
           <h3>上工视之后</h3>
           <ul>
-            <li>打开全局看板 → 红黄立见</li>
-            <li>在制表告诉你人、机、工序</li>
-            <li>当日应报 / 已报 / 成品有数</li>
-            <li>驳回写原因，改正可追溯</li>
+            <li>打开经营驾驶舱 → 风险立见</li>
+            <li>生产驾驶舱 → 今日谁报了、哪单掉队</li>
+            <li>合格与工序分列，口径诚实</li>
+            <li>待审报工、质量异常当日处理</li>
           </ul>
         </div>
       </div>
     </div>
   </section>
 
-  <section id="screen">
+  <section class="band" id="dual">
     <div class="wrap">
-      <div class="sec-label">03 · 全局看板长什么样</div>
-      <h2>首屏只回答三句话</h2>
+      <div class="sec-label">02 · 双驾驶舱</div>
+      <h2>经营看结果，生产看调度——同一真相，两种视角</h2>
       <div class="prose">
-        <p><b>整体能不能按期？现在卡在哪？该追谁？</b> 看板是结论层；每日报工与进度分析是证据层。不在看板上堆录入，避免又变成「大表」。</p>
+        <p>不是再做「离散看板 / 流水线看板」两套首页，而是：<b>全厂一张经营板 + 一张生产板</b>。模式差异留在订单详情与过程监控里。</p>
       </div>
 
-      <figure class="viz" aria-label="全局看板线框示意">
-        <div class="viz-title">图示 · 全局看板首屏</div>
+      <div class="dual">
+        <div class="panel">
+          <h3><span class="pill blue">经营驾驶舱</span></h3>
+          <p class="muted" style="margin:0 0 10px">给厂长 / 经营：交期风险、产品进度、效率趋势、质量概况。</p>
+          <ul class="bullet">
+            <li>进行中订单 · 延期风险 · 停滞关注</li>
+            <li>各产品计划 / 合格 / 进度</li>
+            <li>交付风险列表，可点进订单</li>
+            <li>生产效率 = 标准工作量 ÷ 实际人工工时</li>
+          </ul>
+        </div>
+        <div class="panel">
+          <h3><span class="pill green">生产驾驶舱</span></h3>
+          <p class="muted" style="margin:0 0 10px">给生产管理 / 调度：今日运行、分产品产出、订单双进度、过程与异常。</p>
+          <ul class="bullet">
+            <li>报工人数 / 次数 / 人工工时</li>
+            <li>各产品：今日报工产量 vs 成品合格</li>
+            <li>订单：成品进度与工序进度分列</li>
+            <li>离散工序 + 流水线并列监控 · 异常分级</li>
+          </ul>
+        </div>
+      </div>
+
+      <figure class="viz" aria-label="生产驾驶舱示意" style="margin-top:22px">
+        <div class="viz-title">图示 · 生产驾驶舱首屏（示意数据）</div>
         <div class="mock">
           <div class="mock-bar">
-            <span>生产进度 · 全局看板</span>
-            <span>进度来自已确认报工 · 非设备实时</span>
+            <span>生产进度 · 生产驾驶舱</span>
+            <span>全厂 · 今日 · 合格口径</span>
           </div>
           <div class="mock-body">
             <div class="mock-kpis">
-              <div class="mock-kpi">
-                <div class="t">交期风险</div>
-                <div class="row">
-                  <div class="cell"><div class="n bad">3</div><div class="l">逾期</div></div>
-                  <div class="cell"><div class="n warn">2</div><div class="l">3 日内</div></div>
-                  <div class="cell"><div class="n ok">8</div><div class="l">正常</div></div>
-                </div>
-                <div class="sub">订单共 13 单 · 点开可看责任工序 / 人</div>
-              </div>
-              <div class="mock-kpi">
-                <div class="t">今日脉搏</div>
-                <div class="row">
-                  <div class="cell"><div class="n">72%</div><div class="l">报工率</div></div>
-                  <div class="cell"><div class="n">186</div><div class="l">工序合计</div></div>
-                  <div class="cell"><div class="n">42</div><div class="l">成品确认</div></div>
-                </div>
-                <div class="sub">应报 18 / 已报 13 · 待确认 4</div>
-              </div>
-            </div>
-            <div class="mock-alerts">
-              <div class="mock-alert e"><span>订单已逾期 · 3</span><span>去进度分析 →</span></div>
-              <div class="mock-alert w"><span>今日应报未报 · 5</span><span>去每日报工 →</span></div>
-              <div class="mock-alert i"><span>成品待确认 · 2</span><span>去每日报工 →</span></div>
+              <div class="mock-kpi"><div class="t">进行中订单</div><div class="n">18</div></div>
+              <div class="mock-kpi"><div class="t">今日报工人数</div><div class="n ok">36</div><div class="l">去重参与生产</div></div>
+              <div class="mock-kpi"><div class="t">今日报工次数</div><div class="n">386</div></div>
+              <div class="mock-kpi"><div class="t">实际人工工时</div><div class="n">286</div><div class="l">小时</div></div>
             </div>
             <table class="mock-table">
               <thead>
-                <tr>
-                  <th>工单 / 产品</th>
-                  <th>工序</th>
-                  <th>人</th>
-                  <th>机</th>
-                  <th>已确认</th>
-                  <th>交期</th>
-                </tr>
+                <tr><th>产品</th><th>今日报工产量</th><th>成品合格数</th></tr>
               </thead>
               <tbody>
-                <tr>
-                  <td>WO-2318 · 法兰座</td>
-                  <td>精车</td>
-                  <td>张伟</td>
-                  <td>车床-03</td>
-                  <td><b>120</b></td>
-                  <td>11-03 <span class="pill red">逾 1 天</span></td>
-                </tr>
-                <tr>
-                  <td>WO-2320 · 阀体</td>
-                  <td>装配</td>
-                  <td>李娜</td>
-                  <td>装配台-2</td>
-                  <td><b>36</b></td>
-                  <td>11-05 <span class="pill orange">剩 2 天</span></td>
-                </tr>
-                <tr>
-                  <td>产品 · 密封圈 A</td>
-                  <td>硫化</td>
-                  <td>王强</td>
-                  <td>硫化机-1</td>
-                  <td><b>800</b></td>
-                  <td>— <span class="pill gray">无交期</span></td>
-                </tr>
+                <tr><td>A 产品</td><td>100</td><td><b>95</b></td></tr>
+                <tr><td>B 产品</td><td>80</td><td><b>78</b></td></tr>
+                <tr><td>线束 A</td><td>210</td><td><b>190</b></td></tr>
+                <tr><td>C 产品（未走质检）</td><td>30</td><td><span class="pill gray">—</span></td></tr>
               </tbody>
             </table>
+            <div class="order-cards">
+              <div class="order-card">
+                <div class="head">DD001 · A 产品 <span class="pill gray">离散</span></div>
+                <div class="meta">成品完成 65 / 100 件</div>
+                <div class="bar"><i style="width:65%"></i></div>
+                <div class="meta">65% · 可点进工序详情</div>
+              </div>
+              <div class="order-card">
+                <div class="head">DD002 · B 产品 <span class="pill gray">离散</span></div>
+                <div class="meta">成品完成 0 / 200 件</div>
+                <div class="bar hot"><i style="width:72%"></i></div>
+                <div class="meta">工序进度 72% · 尚未入库</div>
+              </div>
+              <div class="order-card">
+                <div class="head">DD003 · 线束 A <span class="pill blue">流水线</span></div>
+                <div class="meta">质检合格 190 / 200 件</div>
+                <div class="bar"><i style="width:90%"></i></div>
+                <div class="meta">90% 订单完成</div>
+              </div>
+            </div>
+            <div class="exc-grid">
+              <div class="exc high"><div>高 · 订单停滞</div><div class="c">2 项</div></div>
+              <div class="exc mid"><div>中 · 工序未报工</div><div class="c">3 项</div></div>
+              <div class="exc mid"><div>中 · 质检不合格</div><div class="c">5 项</div></div>
+              <div class="exc pend"><div>待处理 · 报工待审</div><div class="c">8 项</div></div>
+            </div>
           </div>
         </div>
-        <p class="viz-caption">客户一句话：打开这一页，不用会操作系统——红的先追，黄的盯紧，绿的先放下。</p>
+        <p class="viz-caption">不放「全厂今日计划产量」：没有排产、跨产品件数不可比——我们宁可空着，也不假精确。</p>
       </figure>
 
-      <figure class="viz" aria-label="从焦虑到动作的路径图" style="margin-top:28px">
-        <div class="viz-title">图示 · 从「焦虑」到「动作」只要三步</div>
+      <figure class="viz" aria-label="经营驾驶舱示意" style="margin-top:22px">
+        <div class="viz-title">图示 · 经营驾驶舱关注点</div>
+        <svg viewBox="0 0 880 168" role="img" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans SC, sans-serif">
+          <rect x="16" y="24" width="200" height="120" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2"/>
+          <text x="116" y="58" text-anchor="middle" font-size="14" font-weight="700" fill="#1d4ed8">① KPI</text>
+          <text x="116" y="82" text-anchor="middle" font-size="12" fill="#3d4f66">在制 · 延期风险</text>
+          <text x="116" y="104" text-anchor="middle" font-size="12" fill="#3d4f66">停滞 · 临期</text>
+
+          <rect x="232" y="24" width="200" height="120" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+          <text x="332" y="58" text-anchor="middle" font-size="14" font-weight="700" fill="#0f766e">② 产品进度</text>
+          <text x="332" y="82" text-anchor="middle" font-size="12" fill="#3d4f66">合格 ÷ 计划</text>
+          <text x="332" y="104" text-anchor="middle" font-size="12" fill="#3d4f66">模式标签可点</text>
+
+          <rect x="448" y="24" width="200" height="120" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+          <text x="548" y="58" text-anchor="middle" font-size="14" font-weight="700" fill="#c2410c">③ 交付风险</text>
+          <text x="548" y="82" text-anchor="middle" font-size="12" fill="#3d4f66">高 / 关注排序</text>
+          <text x="548" y="104" text-anchor="middle" font-size="12" fill="#3d4f66">点进订单证据</text>
+
+          <rect x="664" y="24" width="200" height="120" rx="8" fill="#f8fafc" stroke="#1e3a5f" stroke-width="2"/>
+          <text x="764" y="58" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a5f">④ 效率趋势</text>
+          <text x="764" y="82" text-anchor="middle" font-size="12" fill="#3d4f66">标准 ÷ 人工</text>
+          <text x="764" y="104" text-anchor="middle" font-size="12" fill="#3d4f66">日 / 周 / 月</text>
+        </svg>
+        <p class="viz-caption">经营页不堆录入：结论在上，证据在进度分析与报工里。</p>
+      </figure>
+    </div>
+  </section>
+
+  <section id="quality">
+    <div class="wrap">
+      <div class="sec-label">03 · 口径诚实</div>
+      <h2>完成率只认合格，这是对客户交期的尊重</h2>
+      <div class="prose">
+        <p>计划 100 件：总产出可以更多，但<strong>合格不能少于承诺</strong>。缺口 = max(0, 计划 − 合格)。返修合格记在复检合格日，不回写历史「假漂亮」。</p>
+      </div>
+      <div class="grid-3">
+        <div class="card"><strong>经营完成率</strong><p>合格 ÷ 计划。没有成品确认时，不拿工序加总冒充完成。</p></div>
+        <div class="card"><strong>过程产量</strong><p>工序报工解释在制与效率；与关门合格分列展示。</p></div>
+        <div class="card"><strong>质量</strong><p>合格率 = 合格 ÷ 总产出；质检工作量另计，不被最终合格盖住。</p></div>
+      </div>
+      <div class="hook">
+        <h3>为什么客户会点头</h3>
+        <p>我们宁可进度显示「—」，也不用虚高完成率骗人。管理层第一次看到「工序 72%、成品 0%」并存时，才会真正理解车间卡在哪。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="band" id="loop">
+    <div class="wrap">
+      <div class="sec-label">04 · 现场闭环</div>
+      <h2>基础信息 → 报工审核 → 成品确认 → 双舱与分析</h2>
+      <figure class="viz" aria-label="工视闭环">
+        <div class="viz-title">图示 · 可信进度从哪来</div>
         <svg viewBox="0 0 880 150" role="img" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans SC, sans-serif">
           <defs>
             <marker id="arr" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
               <path d="M0,0 L8,4 L0,8 Z" fill="#94a3b8"/>
             </marker>
           </defs>
-          <rect x="20" y="36" width="200" height="78" rx="6" fill="#fef2f2" stroke="#b91c1c" stroke-width="2"/>
-          <text x="120" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#b91c1c">① 看见风险</text>
-          <text x="120" y="92" text-anchor="middle" font-size="12" fill="#3d4f66">逾期 / 临期 / 异常</text>
+          <rect x="12" y="30" width="150" height="90" rx="8" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
+          <text x="87" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#0f766e">基础信息</text>
+          <text x="87" y="92" text-anchor="middle" font-size="11" fill="#3d4f66">人机 · 工序 · 工艺</text>
 
-          <rect x="280" y="36" width="200" height="78" rx="6" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
-          <text x="380" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#c2410c">② 定位卡点</text>
-          <text x="380" y="92" text-anchor="middle" font-size="12" fill="#3d4f66">在制人机工序 / 未报</text>
+          <rect x="186" y="30" width="150" height="90" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
+          <text x="261" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a5f">每日报工</text>
+          <text x="261" y="92" text-anchor="middle" font-size="11" fill="#3d4f66">提交 · 审核 · 驳回</text>
 
-          <rect x="540" y="36" width="200" height="78" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
-          <text x="640" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#0f766e">③ 落到动作</text>
-          <text x="640" y="92" text-anchor="middle" font-size="12" fill="#3d4f66">追人 · 催审 · 确认成品</text>
+          <rect x="360" y="30" width="150" height="90" rx="8" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
+          <text x="435" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a5f">成品确认</text>
+          <text x="435" y="92" text-anchor="middle" font-size="11" fill="#3d4f66">产出 · 合格 · 不良</text>
 
-          <rect x="780" y="48" width="80" height="54" rx="6" fill="#1e3a5f"/>
-          <text x="820" y="80" text-anchor="middle" font-size="13" font-weight="700" fill="#fff">交期</text>
+          <rect x="534" y="30" width="150" height="90" rx="8" fill="#eff6ff" stroke="#1d4ed8" stroke-width="2"/>
+          <text x="609" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#1d4ed8">双驾驶舱</text>
+          <text x="609" y="92" text-anchor="middle" font-size="11" fill="#3d4f66">经营 · 生产</text>
 
-          <line x1="220" y1="75" x2="274" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
-          <line x1="480" y1="75" x2="534" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
-          <line x1="740" y1="75" x2="774" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
+          <rect x="708" y="30" width="150" height="90" rx="8" fill="#fff7ed" stroke="#c2410c" stroke-width="2"/>
+          <text x="783" y="68" text-anchor="middle" font-size="14" font-weight="700" fill="#c2410c">进度分析</text>
+          <text x="783" y="92" text-anchor="middle" font-size="11" fill="#3d4f66">订单 / 产品下钻</text>
+
+          <line x1="162" y1="75" x2="180" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
+          <line x1="336" y1="75" x2="354" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
+          <line x1="510" y1="75" x2="528" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
+          <line x1="684" y1="75" x2="702" y2="75" stroke="#94a3b8" stroke-width="2" marker-end="url(#arr)"/>
         </svg>
-        <p class="viz-caption">不是再买一个 BI：每条异常都通向「每日报工」或「进度分析」，能立刻处理。</p>
-      </figure>
-    </div>
-  </section>
-
-  <section class="band" id="loop">
-    <div class="wrap">
-      <div class="sec-label">04 · 能力闭环</div>
-      <h2>基础信息 → 每日报工 → 成品确认 → 看板 / 分析</h2>
-
-      <figure class="viz" aria-label="工视四段闭环">
-        <div class="viz-title">图示 · 四段闭环（各段一句话）</div>
-        <svg viewBox="0 0 880 168" role="img" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans SC, sans-serif">
-          <defs>
-            <marker id="arrow2" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
-              <path d="M0,0 L8,4 L0,8 Z" fill="#94a3b8"/>
-            </marker>
-          </defs>
-          <rect x="16" y="28" width="180" height="88" rx="6" fill="#f0fdfa" stroke="#0f766e" stroke-width="2"/>
-          <text x="106" y="58" text-anchor="middle" font-size="15" font-weight="700" fill="#0f766e">① 基础信息</text>
-          <text x="106" y="80" text-anchor="middle" font-size="11" fill="#3d4f66">人 · 班组 · 设备</text>
-          <text x="106" y="98" text-anchor="middle" font-size="11" fill="#3d4f66">工序 · 产品工艺</text>
-
-          <rect x="238" y="28" width="180" height="88" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
-          <text x="328" y="58" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a5f">② 每日报工</text>
-          <text x="328" y="80" text-anchor="middle" font-size="11" fill="#3d4f66">挂工单/产品</text>
-          <text x="328" y="98" text-anchor="middle" font-size="11" fill="#3d4f66">应报未报 · 审驳</text>
-
-          <rect x="460" y="28" width="180" height="88" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
-          <text x="550" y="58" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a5f">③ 成品确认</text>
-          <text x="550" y="80" text-anchor="middle" font-size="11" fill="#3d4f66">末道建议量</text>
-          <text x="550" y="98" text-anchor="middle" font-size="11" fill="#3d4f66">人工改数确认</text>
-
-          <rect x="682" y="28" width="180" height="88" rx="6" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
-          <text x="772" y="58" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a5f">④ 看板 / 分析</text>
-          <text x="772" y="80" text-anchor="middle" font-size="11" fill="#3d4f66">负责人看风险</text>
-          <text x="772" y="98" text-anchor="middle" font-size="11" fill="#3d4f66">计划看订单卷</text>
-
-          <line x1="196" y1="72" x2="232" y2="72" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow2)"/>
-          <line x1="418" y1="72" x2="454" y2="72" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow2)"/>
-          <line x1="640" y1="72" x2="676" y2="72" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow2)"/>
-
-          <path d="M772 126 C 500 158, 380 158, 106 126" fill="none" stroke="#0f766e" stroke-width="1.5" stroke-dasharray="5 4"/>
-          <text x="440" y="158" text-anchor="middle" font-size="11" fill="#0f766e">可信进度回馈管理动作 · 无排班不计入应报</text>
-        </svg>
-        <p class="viz-caption">关键口径：无排班的人不计入「应报」；产量以已确认报工为准；成品以确认数为准（可半件）。</p>
+        <p class="viz-caption">权限可拆：只看 / 可报 / 可审。驳回必须写原因，现场改完再报。</p>
       </figure>
 
       <div class="panel">
-        <h3>现场为什么愿意用</h3>
+        <h3>每日报工为什么现场愿意用</h3>
         <ul class="bullet">
-          <li><b>下班提交</b>：电脑或微信小程序均可；一人多行；挂工单或产品；工序/设备可选可写；时段默认带出班次。</li>
-          <li><b>主任审核</b>：确认 / 驳回；驳回必须写原因，表格可见「驳回原因」。</li>
-          <li><b>成品不瞎填</b>：按产品工艺末道工序给出建议量；没有建议时默认 0，有权限的人可手工确认。</li>
-          <li><b>权限可拆</b>：查看 / 报工 / 确认分权，按钮级控制，只看不审也能开账号。</li>
+          <li><b>下班就能交</b>：挂订单/产品，填工序、设备、数量与工时；班次时段可默认带出。</li>
+          <li><b>主任敢审</b>：确认或驳回；待审队列进生产驾驶舱异常「待处理」。</li>
+          <li><b>成品有质检位</b>：总产出与合格分列；未走质检的产品，驾驶舱不虚构合格数。</li>
+          <li><b>班组可作产线代理</b>：流水线过程监控按班组看今日合格，后续可升级独立产线主数据。</li>
         </ul>
       </div>
     </div>
   </section>
 
-  <section id="roles">
+  <section id="modes">
     <div class="wrap">
-      <div class="sec-label">05 · 谁在用</div>
-      <h2>同一套进度，不同角色各取一层</h2>
+      <div class="sec-label">05 · 两种生产模式</div>
+      <h2>离散与流水线同框管理，不拆两套系统</h2>
+      <div class="grid-2">
+        <div class="card">
+          <strong>离散工序</strong>
+          <p>过程看各工序今日完成量与当日定额工时；订单详情看工序完成表；效率用工序标准分钟 × 报工量。</p>
+          <p class="sub">典型：焊接 → 抛光 → 组装，工序热闹但入库为零也能被看见。</p>
+        </div>
+        <div class="card">
+          <strong>流水线</strong>
+          <p>过程看生产线（班组）合格数量；标准工作量按合格 × 单件标准工时；实际投入只计人工工时，不用开线时长冒充。</p>
+          <p class="sub">典型：线束线——合格、不良、节拍异常进待办。</p>
+        </div>
+      </div>
+      <p class="quote">管理者不需要先选「我今天进离散看板还是流水线看板」——进订单，模式自己呈现。</p>
+    </div>
+  </section>
+
+  <section class="band" id="roles">
+    <div class="wrap">
+      <div class="sec-label">06 · 谁用哪一层</div>
+      <h2>同一套进度，角色各取所需</h2>
       <table class="role-table">
-        <thead><tr><th>角色</th><th>典型动作</th><th>价值</th></tr></thead>
+        <thead><tr><th>角色</th><th>首选入口</th><th>他得到什么</th></tr></thead>
         <tbody>
           <tr>
-            <th>厂长 / 负责人</th>
-            <td>打开全局看板：交期风险、在制、异常</td>
-            <td>少打电话，先抓红单</td>
+            <th>厂长 / 经营</th>
+            <td>经营驾驶舱</td>
+            <td>交期风险、产品进度、效率与质量概况；少打电话</td>
           </tr>
           <tr>
-            <th>生产主管 / 计划</th>
-            <td>进度分析按订单/工单看产量与交期；下钻未报与待审</td>
-            <td>跟单有据，插单有底</td>
+            <th>生产管理 / 调度</th>
+            <td>生产驾驶舱</td>
+            <td>今日人机脉搏、分产品产出、订单双进度、异常待办</td>
           </tr>
           <tr>
             <th>车间主任</th>
-            <td>每日报工确认/驳回；成品确认；盯应报未报</td>
-            <td>班组可控，责任可追</td>
+            <td>每日报工</td>
+            <td>审核 / 驳回、成品确认、应报未报</td>
           </tr>
           <tr>
-            <th>现场作业人</th>
-            <td>微信小程序下班报工：工序、设备、数量；看驳回原因改正</td>
-            <td>不用回办公室，机旁就能报</td>
+            <th>计划 / 跟单</th>
+            <td>进度分析 · 工单</td>
+            <td>订单 / 产品证据链，插单有底</td>
+          </tr>
+          <tr>
+            <th>现场作业</th>
+            <td>报工（含移动端规划）</td>
+            <td>下班提交，看见驳回原因</td>
           </tr>
         </tbody>
       </table>
-    </div>
-  </section>
 
-  <section class="band" id="mobile">
-    <div class="wrap">
-      <div class="sec-label">06 · 手机与小程序</div>
-      <h2>工人在机旁报，负责人在路上也能看</h2>
-      <div class="prose">
-        <p>最怕「系统只在办公室电脑里」。工视把<strong>报</strong>和<strong>看</strong>都放到手机上：现场用微信，管理用手机浏览器或同账号登录，进度不掉线。</p>
-      </div>
-      <div class="grid-2" style="margin-top:18px">
-        <div class="card">
-          <strong>工人 · 微信小程序报工</strong>
-          <p>下班扫码即可提交：挂工单/产品、填工序与设备、带入班次时段。不用装 App、不用抢电脑。</p>
-          <p class="sub">驳回原因小程序可见，改完再报，少跑一趟办公室。</p>
-        </div>
-        <div class="card">
-          <strong>厂长 / 主任 · 手机看进度</strong>
-          <p>全局看板、异常待办、在制人机，手机竖屏也能扫完。出差或外出时先看红单，再决定要不要打电话。</p>
-          <p class="sub">与电脑端同一套数据、同一套权限，不是另做一张「简化假表」。</p>
-        </div>
-      </div>
-      <figure class="viz" aria-label="手机报工与手机看板示意" style="margin-top:20px">
-        <div class="viz-title">图示 · 两端协同（示意）</div>
-        <svg viewBox="0 0 880 200" role="img" xmlns="http://www.w3.org/2000/svg" font-family="Noto Sans SC, sans-serif">
-          <!-- phone left -->
-          <rect x="80" y="16" width="120" height="168" rx="16" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
-          <rect x="95" y="32" width="90" height="120" rx="4" fill="#f0fdfa" stroke="#0f766e"/>
-          <text x="140" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#0f766e">微信小程序</text>
-          <text x="140" y="80" text-anchor="middle" font-size="10" fill="#3d4f66">下班提交</text>
-          <text x="140" y="98" text-anchor="middle" font-size="10" fill="#3d4f66">工序 · 设备 · 数量</text>
-          <text x="140" y="116" text-anchor="middle" font-size="10" fill="#3d4f66">看驳回原因</text>
-          <text x="140" y="168" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a5f">工人</text>
-
-          <path d="M220 100 H 380" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3"/>
-          <text x="300" y="88" text-anchor="middle" font-size="11" fill="#0f766e">报工进同一库</text>
-
-          <rect x="380" y="48" width="160" height="104" rx="8" fill="#1e3a5f"/>
-          <text x="460" y="88" text-anchor="middle" font-size="14" font-weight="700" fill="#fff">工视进度</text>
-          <text x="460" y="112" text-anchor="middle" font-size="11" fill="#99f6e4">确认后计入看板</text>
-          <text x="460" y="132" text-anchor="middle" font-size="11" fill="#cbd5e1">权限分：报 / 审 / 看</text>
-
-          <path d="M540 100 H 700" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3"/>
-          <text x="620" y="88" text-anchor="middle" font-size="11" fill="#0f766e">看板手机可看</text>
-
-          <!-- phone right -->
-          <rect x="700" y="16" width="120" height="168" rx="16" fill="#fff" stroke="#1e3a5f" stroke-width="2"/>
-          <rect x="715" y="32" width="90" height="120" rx="4" fill="#fff7ed" stroke="#c2410c"/>
-          <text x="760" y="58" text-anchor="middle" font-size="11" font-weight="700" fill="#c2410c">手机看板</text>
-          <text x="760" y="80" text-anchor="middle" font-size="10" fill="#3d4f66">交期红黄</text>
-          <text x="760" y="98" text-anchor="middle" font-size="10" fill="#3d4f66">在制人 · 机</text>
-          <text x="760" y="116" text-anchor="middle" font-size="10" fill="#3d4f66">异常待办</text>
-          <text x="760" y="168" text-anchor="middle" font-size="12" font-weight="700" fill="#1e3a5f">厂长 / 主任</text>
-        </svg>
-        <p class="viz-caption">销售一句话：工人不用学电脑，负责人不用守在办公室——报得进、看得懂，才叫真上线。</p>
-      </figure>
-    </div>
-  </section>
-
-  <section id="scenes">
-    <div class="wrap">
-      <div class="sec-label">07 · 典型场景</div>
-      <h2>这些瞬间，工视最「有感」</h2>
       <div class="scene-grid">
         <div class="scene">
           <div class="who">周一早会 · 厂长</div>
-          <h3>「今天哪些单会爆？」</h3>
-          <p>看板逾期/临期列表 + 在制责任人，会议五分钟对齐追谁，而不是半小时打电话。手机也能先扫一眼。</p>
+          <h3>「哪些单会爆？」</h3>
+          <p>经营舱交付风险排序；点进订单看合格缺口与静默时长。会议五分钟对齐追谁。</p>
         </div>
         <div class="scene">
-          <div class="who">机旁 · 工人</div>
-          <h3>「下班了，电脑在办公室」</h3>
-          <p>微信小程序直接报：挂工单、填数量、带班次时段。驳回了小程序里看得见原因，改完再交。</p>
+          <div class="who">午后巡线 · 生产主管</div>
+          <h3>「今天厂里动起来没有？」</h3>
+          <p>生产舱看报工人数与工时；产品表看谁在产出；异常里点开停滞订单。</p>
         </div>
         <div class="scene">
           <div class="who">晚班交接 · 主任</div>
           <h3>「谁没报？哪条要驳？」</h3>
-          <p>应报未报名单、待确认队列、驳回原因留痕；交接班不再靠群聊翻记录。</p>
+          <p>待审队列 + 驳回原因留痕；成品合格当日确认，不留到月底扯皮。</p>
         </div>
         <div class="scene">
-          <div class="who">跨天半件 · 成品入库</div>
-          <h3>「昨天机加完一半，今天怎么算？」</h3>
-          <p>末道建议量可含小数；主任确认成品数，避免「每天手填成品」的假准。</p>
+          <div class="who">客户来电 · 跟单</div>
+          <h3>「你们到底做完没？」</h3>
+          <p>打开订单：合格 190/200，不良 10——用合格口径回答，而不是「报工很多了」。</p>
         </div>
       </div>
     </div>
@@ -484,67 +499,60 @@
 
   <section id="diff">
     <div class="wrap">
-      <div class="sec-label">08 · 差异对比</div>
-      <h2>不是再买一个看板大屏</h2>
+      <div class="sec-label">07 · 和别的方案差在哪</div>
+      <h2>不是再买一块好看的大屏</h2>
       <table class="compare">
         <thead>
           <tr><th>维度</th><th>Excel / 微信群</th><th>通用 BI 大屏</th><th>工视</th></tr>
         </thead>
         <tbody>
-          <tr><td>数据从哪来</td><td>手工誊、截图</td><td>常要先接数仓 / IoT</td><td class="ours">现场报工确认即进度</td></tr>
-          <tr><td>怎么用</td><td>追问</td><td>好看但难下钻处理</td><td class="ours">风险 → 卡点 → 动作</td></tr>
-          <tr><td>应报逻辑</td><td>无</td><td>少见</td><td class="ours">有排班才应报</td></tr>
-          <tr><td>成品口径</td><td>月底扯皮</td><td>指标常粗</td><td class="ours">末道建议 + 人工确认</td></tr>
-          <tr><td>上线门槛</td><td>低但不扩展</td><td>高</td><td class="ours">可单买，不依赖 IoT</td></tr>
-          <tr><td>手机</td><td>群聊截图</td><td>常仅大屏</td><td class="ours">小程序报工 + 手机看板</td></tr>
+          <tr><td>数据从哪来</td><td>手工誊、截图</td><td>常要先接数仓 / IoT</td><td class="ours">报工确认 + 成品合格即进度</td></tr>
+          <tr><td>完成率口径</td><td>各说各话</td><td>指标常粗</td><td class="ours">只认合格；工序进度分列</td></tr>
+          <tr><td>多产品</td><td>一张总表糊弄</td><td>常混加总</td><td class="ours">按产品拆开；不假造全厂计划产量</td></tr>
+          <tr><td>生产模式</td><td>口头区分</td><td>少见</td><td class="ours">离散 / 流水线同框，详情分模式</td></tr>
+          <tr><td>异常处置</td><td>靠人发现</td><td>好看难下钻</td><td class="ours">分级待办 → 订单 / 日报</td></tr>
+          <tr><td>上线门槛</td><td>低但不扩展</td><td>高</td><td class="ours">可单买，不依赖 IoT；平台多租户</td></tr>
         </tbody>
       </table>
       <div class="panel" style="margin-top:18px">
-        <h3>诚实边界</h3>
-        <p class="muted" style="margin:0">工视首版进度来自报工确认，不是机台实时采集。「还有多久做完」用距交期天数 + 当前工序/已产量表达；接了工诊或智排后，可再叠加真实运行与计划占用。</p>
+        <h3>诚实边界（销售也敢说）</h3>
+        <p class="muted" style="margin:0">工视进度来自报工与成品确认，不是机台实时采集。没有日排产时，我们<strong>不做</strong>「全厂今日计划产量」这种假精确。需要「排得清」可再合买智排；设备健康可再上工诊。</p>
       </div>
     </div>
   </section>
 
-  <section id="fit">
+  <section class="band" id="fit">
     <div class="wrap">
-      <div class="sec-label">09 · 适用企业自检</div>
-      <h2>符合越多，工视越「立刻有感」</h2>
+      <div class="sec-label">08 · 适用自检</div>
+      <h2>符合越多，上线越「立刻有感」</h2>
       <ul class="check-list">
-        <li>厂长或生产负责人经常被客户催交期，却说不清车间真实进度</li>
-        <li>多品种、小批量，订单/工单并行，靠记忆跟不过来</li>
-        <li>已有班组、班次概念，希望「有排班才算应报」</li>
-        <li>工人习惯用微信，不愿先学一套复杂电脑系统</li>
-        <li>暂时上不起完整 MES / 设备联网，但愿意先规范报工</li>
-        <li>希望先试用见效，再决定正式付款</li>
+        <li>厂长常被催交期，却说不清合格还差多少</li>
+        <li>多品种并行，离散与流水线可能同时存在</li>
+        <li>愿意规范报工与成品确认，而不是只想要一个「好看的屏」</li>
+        <li>介意虚高完成率，希望口径能对客户说得出口</li>
+        <li>暂时不上完整 MES / IoT，但要先把进度立住</li>
+        <li>需要多工厂 / 多租户隔离，或平台代管客户工厂</li>
       </ul>
     </div>
   </section>
 
-  <section class="band" id="trial">
+  <section id="cta">
     <div class="wrap">
-      <div class="sec-label">10 · 怎么合作</div>
-      <h2>先用三个月，好用了再付款</h2>
-      <div class="prose">
-        <p>最怕「交了钱才发现工人不用、负责人不看」。工视用<strong>先落地、后买单</strong>降低决策风险：三个月里把报工、审核、看板跑顺；觉得值，再付款续用；觉得不值，及时止损。</p>
-      </div>
+      <div class="sec-label">09 · 现在就可以</div>
+      <h2>先看清进度，再谈更大的智能工厂</h2>
       <div class="value-strip">
-        <div class="card"><strong>① 开通试用</strong><p>约好账号与班组，工人开小程序，厂长开手机看板，当天就能报第一笔。</p></div>
-        <div class="card"><strong>② 三个月真跑</strong><p>按真实订单与交期使用；我们陪跑口径（应报、驳回、成品），不是演示点几下就走。</p></div>
-        <div class="card"><strong>③ 好用再付款</strong><p>交期追得上、班组用得动，再签正式付费；不好用，不强留。</p></div>
+        <div class="card"><strong>① 开通工视</strong><p>基础信息（人机工序工艺）→ 工单 → 每日报工，当天可出第一笔确认数据。</p></div>
+        <div class="card"><strong>② 双舱并行</strong><p>经营舱给决策层，生产舱给调度层；异常当周就能少打一半电话。</p></div>
+        <div class="card"><strong>③ 按价值加深</strong><p>排产合买智排，设备合买工诊——可分可合，不绑架一次买全。</p></div>
       </div>
-      <div class="combo" style="margin-top:20px">
-        <p style="margin:0 0 10px"><b>说人话：</b>不是「先付年费再学系统」，而是「先让车间用起来——打电话少了、红单看得见了，再谈付钱」。</p>
-        <p style="margin:0 0 10px"><b>试用期内你得到什么：</b>全局看板（含手机）· 微信小程序报工 · 主任审核与成品确认 · 进度分析 · 基础权限。</p>
-        <p style="margin:0"><b>后续可加深：</b>习惯工视「看得见」之后，需要「排得清」再合买智排；设备健康可再上工诊。模块可分可合，不绑架一次买全。</p>
-      </div>
-      <div class="panel" style="margin-top:16px">
-        <h3>一句话承诺</h3>
-        <p style="margin:0;font-size:1.05rem;color:var(--steel);font-weight:600">用三个月验证：工人报不报得动、负责人看不看得见、交期追不追得上——好用再付款。</p>
+      <div class="hook" style="margin-top:24px">
+        <h3>邀请你亲自点开</h3>
+        <p>用你们自己的订单跑三天：看合格缺口、看工序与成品分列、看异常能不能点进去——如果早会变短了，这套系统就值。</p>
       </div>
       <div class="btn-row no-print">
         <a class="btn btn-primary" href="../index.html">返回平台总册</a>
-        <a class="btn btn-ghost" href="zhipai.html">相关模块：智排</a>
+        <a class="btn btn-ghost" href="zhipai.html">下一步常合买：智排</a>
+        <a class="btn btn-ghost" href="gongzhen.html">设备加深：工诊</a>
       </div>
     </div>
   </section>
@@ -552,7 +560,8 @@
   <footer>
     <div class="wrap">
       <div class="big">合同物料名：生产进度模块（工视）</div>
-      <p>元启·工小智 · 可分可合 · 单册 v0.2（销售说明书）· 全局看板 / 每日报工 / 微信小程序 / 手机查看 / 进度分析</p>
+      <p>元启·工小智 · 可分可合 · 工视说明书 v1.1 · 经营驾驶舱 / 生产驾驶舱 / 每日报工 / 进度分析 / 合格口径 / 离散·流水线同框</p>
+      <p style="margin-top:8px">打开本页路径：<code>docs/product/brochure/modules/gongshi.html</code>（浏览器直接打开或打印为 PDF）</p>
     </div>
   </footer>
 </body>

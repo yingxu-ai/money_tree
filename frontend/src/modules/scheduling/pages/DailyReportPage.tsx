@@ -12,6 +12,7 @@ import {
   Tabs,
   Tag,
   TimePicker,
+  Tooltip,
   Typography,
   message,
 } from "antd";
@@ -31,19 +32,13 @@ import {
 } from "@/modules/scheduling/api/scheduling";
 import { KpiRow } from "@/components/blocks";
 import { DataTable, FormModal, PageHeader, StatusTag } from "@/components/kit";
+import { useDict } from "@/hooks/useDict";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
-
-const STATUS_LABEL: Record<string, string> = {
-  pending: "待确认",
-  confirmed: "已确认",
-  rejected: "已驳回",
-};
-const STATUS_COLOR: Record<string, string> = {
-  pending: "orange",
-  confirmed: "green",
-  rejected: "default",
-};
+import {
+  SHOP_FLOOR_DICT,
+  SHOP_FLOOR_STATUS_COLOR,
+} from "@/modules/production-progress/shopFloorDict";
 
 type LinkType = "work_order" | "product";
 
@@ -93,6 +88,10 @@ export default function DailyReportPage() {
   const [submitOpen, setSubmitOpen] = useState(false);
   const [shiftHintText, setShiftHintText] = useState<string | null>(null);
   const [form] = Form.useForm<{ person_id?: string; rows: BatchRow[] }>();
+  const { options: statusDictOptions } = useDict(SHOP_FLOOR_DICT.reportStatus);
+  const { options: linkTypeOptions, items: linkTypeItems } = useDict(SHOP_FLOOR_DICT.linkType);
+  const linkTypeLabelOf = (code?: string | null) =>
+    linkTypeItems.find((i) => i.value === code && i.status === "active")?.label || code || "—";
 
   const dateStr = workDate.format("YYYY-MM-DD");
 
@@ -330,11 +329,7 @@ export default function DailyReportPage() {
                       style={{ width: 120 }}
                       value={statusFilter}
                       onChange={setStatusFilter}
-                      options={[
-                        { value: "pending", label: "待确认" },
-                        { value: "confirmed", label: "已确认" },
-                        { value: "rejected", label: "已驳回" },
-                      ]}
+                      options={statusDictOptions}
                     />
                   </Space>
                 )}
@@ -345,7 +340,11 @@ export default function DailyReportPage() {
                     dataIndex: "status",
                     width: 90,
                     render: (v: string) => (
-                      <StatusTag value={v} labelMap={STATUS_LABEL} colorMap={STATUS_COLOR} />
+                      <StatusTag
+                        value={v}
+                        typeCode={SHOP_FLOOR_DICT.reportStatus}
+                        colorMap={SHOP_FLOOR_STATUS_COLOR}
+                      />
                     ),
                   },
                   {
@@ -353,7 +352,7 @@ export default function DailyReportPage() {
                     width: 180,
                     render: (_: unknown, row) => (
                       <span>
-                        <Tag>{row.link_type_label || row.link_type}</Tag>
+                        <Tag>{linkTypeLabelOf(row.link_type)}</Tag>
                         {row.work_order_label ||
                           row.work_order_code ||
                           row.product_display ||
@@ -683,168 +682,201 @@ export default function DailyReportPage() {
           ]}
         >
           {(fields, { add, remove }, { errors }) => (
-            <div style={{ overflowX: "auto" }}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "88px 1fr 1fr 1fr 72px 88px 88px 1fr 40px",
-                  gap: 8,
-                  marginBottom: 6,
-                  fontSize: 12,
-                  color: "#718096",
-                  minWidth: 920,
-                }}
-              >
-                <span>挂接</span>
-                <span>工单 / 产品</span>
-                <span>工序</span>
-                <span>设备</span>
-                <span>数量</span>
-                <span>开始</span>
-                <span>结束</span>
-                <span>备注</span>
-                <span />
-              </div>
-              {fields.map((field) => (
+            <div>
+              {fields.map((field, idx) => (
                 <div
                   key={field.key}
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "88px 1fr 1fr 1fr 72px 88px 88px 1fr 40px",
-                    gap: 8,
-                    marginBottom: 8,
-                    minWidth: 920,
-                    alignItems: "start",
+                    border: "1px solid #edf2f7",
+                    borderRadius: 8,
+                    padding: "10px 12px",
+                    marginBottom: 10,
+                    background: "#fafbfc",
                   }}
                 >
-                  <Form.Item
-                    {...field}
-                    name={[field.name, "link_type"]}
-                    rules={[{ required: true }]}
-                    style={{ marginBottom: 0 }}
-                  >
-                    <Select
-                      options={[
-                        { value: "work_order", label: "工单" },
-                        { value: "product", label: "产品" },
-                      ]}
-                      onChange={() => {
-                        form.setFieldValue(["rows", field.name, "link_value"], undefined);
-                      }}
-                    />
-                  </Form.Item>
-
-                  <Form.Item
-                    noStyle
-                    shouldUpdate={(prev, cur) => {
-                      const a = prev?.rows?.[field.name]?.link_type;
-                      const b = cur?.rows?.[field.name]?.link_type;
-                      return a !== b;
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 8,
                     }}
                   >
-                    {() => {
-                      const linkType =
-                        (form.getFieldValue(["rows", field.name, "link_type"]) as LinkType) ||
-                        "work_order";
-                      return (
-                        <Form.Item
-                          {...field}
-                          name={[field.name, "link_value"]}
-                          rules={[
-                            {
-                              required: true,
-                              message: linkType === "product" ? "填产品" : "填工单",
-                            },
-                          ]}
-                          style={{ marginBottom: 0 }}
-                        >
-                          <AutoComplete
-                            allowClear
-                            placeholder={linkType === "product" ? "选或写产品" : "选或写工单"}
-                            options={linkType === "product" ? productOptions : workOrderOptions}
-                            filterOption={(input, option) =>
-                              String(option?.value ?? "")
-                                .toLowerCase()
-                                .includes(input.toLowerCase())
-                            }
-                          />
-                        </Form.Item>
-                      );
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      第 {idx + 1} 行
+                    </Typography.Text>
+                    <Tooltip title="删除本行">
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        aria-label="删除本行"
+                        icon={<DeleteOutlined />}
+                        disabled={fields.length <= 1}
+                        onClick={() => remove(field.name)}
+                      />
+                    </Tooltip>
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "100px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)",
+                      gap: 8,
+                      marginBottom: 8,
                     }}
-                  </Form.Item>
-
-                  <Form.Item
-                    {...field}
-                    name={[field.name, "process_name"]}
-                    rules={[{ required: true, message: "填工序" }]}
-                    style={{ marginBottom: 0 }}
                   >
-                    <AutoComplete
-                      allowClear
-                      placeholder="选模板或手写"
-                      options={processOptions}
-                      filterOption={(input, option) =>
-                        String(option?.value ?? "")
-                          .toLowerCase()
-                          .includes(input.toLowerCase())
-                      }
-                      onSelect={(value) => {
-                        const tpl = processOptions.find((t) => t.value === value);
-                        if (tpl) {
-                          form.setFieldValue(["rows", field.name, "template_id"], tpl.id);
-                        }
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "link_type"]}
+                      label="挂接"
+                      rules={[{ required: true }]}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Select
+                        options={linkTypeOptions}
+                        popupMatchSelectWidth={false}
+                        onChange={() => {
+                          form.setFieldValue(["rows", field.name, "link_value"], undefined);
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      noStyle
+                      shouldUpdate={(prev, cur) => {
+                        const a = prev?.rows?.[field.name]?.link_type;
+                        const b = cur?.rows?.[field.name]?.link_type;
+                        return a !== b;
                       }}
-                      onChange={(value) => {
-                        const tpl = processOptions.find((t) => t.value === value);
-                        form.setFieldValue(
-                          ["rows", field.name, "template_id"],
-                          tpl?.id,
+                    >
+                      {() => {
+                        const linkType =
+                          (form.getFieldValue(["rows", field.name, "link_type"]) as LinkType) ||
+                          "work_order";
+                        return (
+                          <Form.Item
+                            {...field}
+                            name={[field.name, "link_value"]}
+                            label={linkType === "product" ? "产品" : "工单"}
+                            rules={[
+                              {
+                                required: true,
+                                message: linkType === "product" ? "填产品" : "填工单",
+                              },
+                            ]}
+                            style={{ marginBottom: 0 }}
+                          >
+                            <AutoComplete
+                              allowClear
+                              placeholder={
+                                linkType === "product" ? "选择或手写产品" : "选择或手写工单"
+                              }
+                              options={linkType === "product" ? productOptions : workOrderOptions}
+                              popupMatchSelectWidth={false}
+                              filterOption={(input, option) =>
+                                String(option?.value ?? "")
+                                  .toLowerCase()
+                                  .includes(input.toLowerCase())
+                              }
+                            />
+                          </Form.Item>
                         );
                       }}
-                    />
-                  </Form.Item>
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "equipment_value"]} style={{ marginBottom: 0 }}>
-                    <AutoComplete
-                      allowClear
-                      placeholder="选或写设备"
-                      options={equipmentOptions}
-                      filterOption={(input, option) =>
-                        String(option?.value ?? "")
-                          .toLowerCase()
-                          .includes(input.toLowerCase())
-                      }
-                    />
-                  </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "process_name"]}
+                      label="工序"
+                      rules={[{ required: true, message: "填工序" }]}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <AutoComplete
+                        allowClear
+                        placeholder="选模板或手写"
+                        options={processOptions}
+                        popupMatchSelectWidth={false}
+                        filterOption={(input, option) =>
+                          String(option?.value ?? "")
+                            .toLowerCase()
+                            .includes(input.toLowerCase())
+                        }
+                        onSelect={(value) => {
+                          const tpl = processOptions.find((t) => t.value === value);
+                          if (tpl) {
+                            form.setFieldValue(["rows", field.name, "template_id"], tpl.id);
+                          }
+                        }}
+                        onChange={(value) => {
+                          const tpl = processOptions.find((t) => t.value === value);
+                          form.setFieldValue(["rows", field.name, "template_id"], tpl?.id);
+                        }}
+                      />
+                    </Form.Item>
 
-                  <Form.Item
-                    {...field}
-                    name={[field.name, "qty"]}
-                    rules={[{ required: true, message: "数量" }]}
-                    style={{ marginBottom: 0 }}
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "equipment_value"]}
+                      label="设备"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <AutoComplete
+                        allowClear
+                        placeholder="选或写设备"
+                        options={equipmentOptions}
+                        popupMatchSelectWidth={false}
+                        filterOption={(input, option) =>
+                          String(option?.value ?? "")
+                            .toLowerCase()
+                            .includes(input.toLowerCase())
+                        }
+                      />
+                    </Form.Item>
+                  </div>
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "100px 110px 110px minmax(0, 1fr)",
+                      gap: 8,
+                    }}
                   >
-                    <InputNumber min={0.01} style={{ width: "100%" }} />
-                  </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "qty"]}
+                      label="数量"
+                      rules={[{ required: true, message: "数量" }]}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <InputNumber min={0.01} style={{ width: "100%" }} />
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "start_time"]} style={{ marginBottom: 0 }}>
-                    <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="开始" />
-                  </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "start_time"]}
+                      label="开始"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="开始" />
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "end_time"]} style={{ marginBottom: 0 }}>
-                    <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="结束" />
-                  </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "end_time"]}
+                      label="结束"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="结束" />
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "note"]} style={{ marginBottom: 0 }}>
-                    <Input placeholder="可选" />
-                  </Form.Item>
-
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    disabled={fields.length <= 1}
-                    onClick={() => remove(field.name)}
-                  />
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "note"]}
+                      label="备注"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Input placeholder="可选" />
+                    </Form.Item>
+                  </div>
                 </div>
               ))}
               <Button

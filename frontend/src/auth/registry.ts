@@ -11,6 +11,8 @@ import { pageAuth as roles } from "@/pages/system/RolesPage.auth";
 import { pageAuth as users } from "@/pages/system/UsersPage.auth";
 import { pageAuth as toolsHub } from "@/pages/tools/ToolsHubPage.auth";
 import { pageAuth as capacityPlanner } from "@/pages/tools/CapacityPlannerPage.auth";
+import { pageAuth as execCockpit } from "@/modules/production-progress/pages/ExecCockpitPage.auth";
+import { pageAuth as manageCockpit } from "@/modules/production-progress/pages/ManageCockpitPage.auth";
 
 /**
  * 页面权限注册表（手改各页 `.auth.ts`，此处只做汇总）。
@@ -29,6 +31,8 @@ export const pageAuthRegistry: PageAuthModule[] = [
   assistant,
   toolsHub,
   capacityPlanner,
+  execCockpit,
+  manageCockpit,
 ];
 
 export function serializePageAuthRegistry() {

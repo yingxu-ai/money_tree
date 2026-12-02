@@ -13,8 +13,10 @@ import {
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
 } from "antd";
+import { EyeOutlined } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
 import type { EChartsOption } from "echarts";
@@ -33,10 +35,15 @@ import {
   type ShopFloorProgressDetailSummary,
   type ShopFloorProgressItem,
 } from "@/modules/production-progress/api/progress";
-import { LineChart, type ChartPoint } from "@/charts";
+import { LineChart, MultiLineChart, type ChartPoint } from "@/charts";
 import { KpiRow } from "@/components/blocks";
-import { DataTable, PageHeader } from "@/components/kit";
+import { DataTable, PageHeader, StatusTag } from "@/components/kit";
+import { useDict } from "@/hooks/useDict";
 import { useRequest } from "@/hooks/useRequest";
+import {
+  SHOP_FLOOR_DICT,
+  SHOP_FLOOR_STATUS_COLOR,
+} from "@/modules/production-progress/shopFloorDict";
 
 type TimeGrain = "day" | "week" | "month" | "custom";
 /** 详情分析 Tab：完成率 | 单位耗时 | 小时产量 */
@@ -283,7 +290,7 @@ function sumQtyHours(lines: ShopFloorProgressDetailLine[]): QtyHours {
   return { qty: round3(qty), hours: round3(hours) };
 }
 
-/** 累计完成率折线（相对计划产量） */
+/** 累计完成率折线（相对计划产量）——工序报工备用 */
 function buildCompletionPoints(
   lines: ShopFloorProgressDetailLine[],
   buckets: TimeBucket[],
@@ -300,6 +307,63 @@ function buildCompletionPoints(
       planQty && planQty > 0 ? round3(Math.min(100, (cum / planQty) * 100)) : round3(cum);
     return { label: b.label, value: rate };
   });
+}
+
+type FinishedDay = {
+  date: string;
+  output_qty: number;
+  good_qty: number;
+};
+
+/** 成品口径：总产出 / 合格 两条累计完成率 */
+function buildFinishedCompletionSeries(
+  finishedByDay: FinishedDay[],
+  buckets: TimeBucket[],
+  grain: TimeGrain,
+  customDays: number,
+  periodStart: string,
+  planQty: number | null | undefined,
+): Array<{ name: string; data: ChartPoint[] }> {
+  const dayMap = new Map(
+    finishedByDay.map((d) => [
+      (d.date || "").slice(0, 10),
+      { output: Number(d.output_qty || 0), good: Number(d.good_qty || 0) },
+    ]),
+  );
+  const bucketOut = new Map<string, number>();
+  const bucketGood = new Map<string, number>();
+  for (const [day, v] of dayMap) {
+    if (!day) continue;
+    const key = dayToBucketKey(day, grain, customDays, periodStart);
+    bucketOut.set(key, (bucketOut.get(key) || 0) + v.output);
+    bucketGood.set(key, (bucketGood.get(key) || 0) + v.good);
+  }
+  let cumOut = 0;
+  let cumGood = 0;
+  const outPts: ChartPoint[] = [];
+  const goodPts: ChartPoint[] = [];
+  for (const b of buckets) {
+    cumOut += bucketOut.get(b.key) || 0;
+    cumGood += bucketGood.get(b.key) || 0;
+    outPts.push({
+      label: b.label,
+      value:
+        planQty && planQty > 0
+          ? round3(Math.min(100, (cumOut / planQty) * 100))
+          : round3(cumOut),
+    });
+    goodPts.push({
+      label: b.label,
+      value:
+        planQty && planQty > 0
+          ? round3(Math.min(100, (cumGood / planQty) * 100))
+          : round3(cumGood),
+    });
+  }
+  return [
+    { name: "总产出完成率", data: outPts },
+    { name: "合格完成率", data: goodPts },
+  ];
 }
 
 /** 单位耗时 = 工时÷产量；小时产量 = 产量÷工时 */
@@ -374,11 +438,15 @@ function BasicMetricsIntro({
 }) {
   const tot = useMemo(() => sumQtyHours(lines), [lines]);
   const plan = summary?.plan_qty ?? null;
-  const actual = tot.qty;
-  const completion =
-    plan != null && plan > 0 ? round3(Math.min(100, (actual / plan) * 100)) : null;
-  const unitTime = actual > 0 ? round3(tot.hours / actual) : null;
-  const hourly = tot.hours > 0 ? round3(actual / tot.hours) : null;
+  const good = summary?.finished_good_qty ?? summary?.finished_confirmed_qty ?? null;
+  const output = summary?.finished_output_qty ?? null;
+  const passRate = summary?.pass_rate;
+  const goodCompletion =
+    plan != null && plan > 0 && good != null
+      ? round3(Math.min(100, (Number(good) / plan) * 100))
+      : null;
+  const unitTime = tot.qty > 0 ? round3(tot.hours / tot.qty) : null;
+  const hourly = tot.hours > 0 ? round3(tot.qty / tot.hours) : null;
   const cycle = cycleDays(summary?.period_start, summary?.period_end);
 
   return (
@@ -386,30 +454,42 @@ function BasicMetricsIntro({
       type="info"
       showIcon
       style={{ marginBottom: 12 }}
-      message="基础生产指标"
+      message="基础生产指标（经营看合格，工序报工看效率）"
       description={
         <div style={{ lineHeight: 1.7 }}>
           <div>
-            实际产量 <b>{actual}</b>
-            {plan != null ? (
+            计划 <b>{plan ?? "—"}</b>
+            {" · "}
+            总产出 <b>{output != null ? output : "—"}</b>
+            {" · "}
+            合格 <b>{good != null ? good : "—"}</b>
+            {goodCompletion != null ? (
               <>
-                {" "}
-                / 计划 <b>{plan}</b> · 完成率{" "}
-                <b>{completion != null ? `${completion}%` : "—"}</b>
+                {" · "}
+                合格完成率 <b>{goodCompletion}%</b>
               </>
-            ) : (
-              <> · 暂无计划量</>
-            )}
+            ) : null}
+            {passRate != null ? (
+              <>
+                {" · "}
+                合格率 <b>{passRate}%</b>
+              </>
+            ) : null}
+            {summary?.finished_gap != null ? (
+              <>
+                {" · "}
+                合格缺口 <b>{summary.finished_gap}</b>
+              </>
+            ) : null}
+          </div>
+          <div>
+            工序报工合计 <b>{tot.qty}</b>（仅效率参考，不作完成率）
             {" · "}
             生产工时 <b>{tot.hours}</b> 小时
             {" · "}
-            单位耗时{" "}
-            <b>{unitTime != null ? unitTime : "—"}</b> 小时/件
-            {unitTime != null ? `（${tot.hours}÷${actual}）` : ""}
+            单位耗时 <b>{unitTime != null ? unitTime : "—"}</b> 小时/件
             {" · "}
-            小时产量{" "}
-            <b>{hourly != null ? hourly : "—"}</b> 件/小时
-            {hourly != null ? `（${actual}÷${tot.hours}）` : ""}
+            小时产量 <b>{hourly != null ? hourly : "—"}</b> 件/小时
             {" · "}
             工单周期 <b>{cycle != null ? `${cycle} 天` : "—"}</b>
             {summary?.period_start && summary?.period_end
@@ -417,7 +497,7 @@ function BasicMetricsIntro({
               : ""}
           </div>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            口径区分：生产工时=报工实际投入（hours/起止）；工单周期=开工至结束日历跨度；等待/停机尚未采集，不计入生产工时。
+            完成率以质检合格÷计划为准；返修合格记在复检合格日、不回写历史。质检工作量看交检/不良/复检过程，不单看最终合格率。
           </Typography.Text>
         </div>
       }
@@ -429,11 +509,13 @@ function DetailStatsPanel({
   lines,
   filters,
   summary,
+  finishedByDay,
   loading,
 }: {
   lines: ShopFloorProgressDetailLine[];
   filters: LineFilters;
   summary?: ShopFloorProgressDetailSummary | null;
+  finishedByDay?: FinishedDay[];
   loading?: boolean;
 }) {
   const [tab, setTab] = useState<StatsTab>("completion");
@@ -463,20 +545,39 @@ function DetailStatsPanel({
 
   const tot = useMemo(() => sumQtyHours(chartLines), [chartLines]);
   const plan = summary?.plan_qty ?? null;
-  const completionPct =
-    plan != null && plan > 0 ? round3(Math.min(100, (tot.qty / plan) * 100)) : null;
+  const good = summary?.finished_good_qty ?? summary?.finished_confirmed_qty ?? null;
+  const output = summary?.finished_output_qty ?? null;
+  const goodCompletionPct =
+    plan != null && plan > 0 && good != null
+      ? round3(Math.min(100, (Number(good) / plan) * 100))
+      : null;
   const unitTime = tot.qty > 0 ? round3(tot.hours / tot.qty) : null;
   const hourly = tot.hours > 0 ? round3(tot.qty / tot.hours) : null;
 
   const period = useMemo(() => {
-    const days = chartLines.map((r) => (r.work_date || "").slice(0, 10)).filter(Boolean);
+    const days = [
+      ...chartLines.map((r) => (r.work_date || "").slice(0, 10)),
+      ...(finishedByDay || []).map((d) => (d.date || "").slice(0, 10)),
+    ].filter(Boolean);
     return resolvePeriod(summary?.period_start, summary?.period_end, days);
-  }, [summary?.period_start, summary?.period_end, chartLines]);
+  }, [summary?.period_start, summary?.period_end, chartLines, finishedByDay]);
 
   const buckets = useMemo(() => {
     if (!period) return [] as TimeBucket[];
     return buildTimeBuckets(period.start, period.end, grain, customDays);
   }, [period, grain, customDays]);
+
+  const finishedSeries = useMemo(() => {
+    if (!period || !buckets.length || !(finishedByDay || []).length) return [];
+    return buildFinishedCompletionSeries(
+      finishedByDay || [],
+      buckets,
+      grain,
+      customDays,
+      period.start,
+      plan,
+    );
+  }, [finishedByDay, buckets, grain, customDays, period, plan]);
 
   const completionPoints = useMemo(() => {
     if (!period || !buckets.length) return [] as ChartPoint[];
@@ -525,9 +626,11 @@ function DetailStatsPanel({
           : `每 ${customDays} 天`;
 
   const tab1Label =
-    completionPct != null
-      ? `完成率 ${completionPct}% · ${tot.qty}/${plan ?? "—"}`
-      : `实际产量 ${tot.qty}${plan != null ? `/${plan}` : ""}`;
+    goodCompletionPct != null
+      ? `合格完成率 ${goodCompletionPct}% · ${good ?? "—"}/${plan ?? "—"}`
+      : output != null
+        ? `总产出 ${output}${plan != null ? `/${plan}` : ""}`
+        : `工序产量 ${tot.qty}${plan != null ? `/${plan}` : ""}`;
   const tab2Label =
     unitTime != null
       ? `单位耗时 ${unitTime} 小时/件（${tot.hours}÷${tot.qty}）`
@@ -556,13 +659,25 @@ function DetailStatsPanel({
             children: (
               <>
                 <Typography.Text type="secondary" style={{ display: "block", marginBottom: 8 }}>
-                  累计完成率走势（实际÷计划
-                  {plan != null ? `，计划 ${plan}` : "；暂无计划量时纵轴为累计产量"}
-                  ）· {grainText} · {periodText}
-                  {!filters.status ? " · 默认已确认产量" : ""}
+                  累计完成率双线：总产出÷计划、合格÷计划
+                  {plan != null ? `（计划 ${plan}）` : "；暂无计划时纵轴为累计件数"}
+                  · {grainText} · {periodText}
+                  。返修合格记在复检合格日。
                 </Typography.Text>
-                {completionPoints.length ? (
-                  <LineChart data={completionPoints} height={260} loading={loading} />
+                {finishedSeries.length ? (
+                  <MultiLineChart
+                    series={finishedSeries}
+                    unit={plan != null && plan > 0 ? "%" : ""}
+                    height={260}
+                    loading={loading}
+                  />
+                ) : completionPoints.length ? (
+                  <>
+                    <Typography.Text type="secondary" style={{ display: "block", marginBottom: 8 }}>
+                      暂无成品确认，临时展示工序报工累计（不作经营完成率）。
+                    </Typography.Text>
+                    <LineChart data={completionPoints} height={260} loading={loading} />
+                  </>
                 ) : (
                   <Typography.Text type="secondary">暂无数据</Typography.Text>
                 )}
@@ -575,7 +690,7 @@ function DetailStatsPanel({
             children: (
               <>
                 <Typography.Text type="secondary" style={{ display: "block", marginBottom: 8 }}>
-                  单位生产耗时 = 生产工时 ÷ 产量
+                  单位生产耗时 = 生产工时 ÷ 工序产量
                   {unitTime != null
                     ? `：${unitTime} 小时/件（${tot.hours}÷${tot.qty}）`
                     : "（小时/件）"}
@@ -595,11 +710,11 @@ function DetailStatsPanel({
             children: (
               <>
                 <Typography.Text type="secondary" style={{ display: "block", marginBottom: 8 }}>
-                  小时产量 = 产量 ÷ 生产工时
+                  小时产量 = 工序产量 ÷ 生产工时
                   {hourly != null
                     ? `：${hourly} 件/小时（${tot.qty}÷${tot.hours}）`
                     : "（件/小时）"}
-                  · {grainText} · {periodText}。无工时段为 0。
+                  · {grainText} · {periodText}。无工时时段为 0。
                 </Typography.Text>
                 {hourlyPoints.length ? (
                   <LineChart data={hourlyPoints} height={260} loading={loading} />
@@ -2475,6 +2590,7 @@ function DetailDrawer({
   onClose: () => void;
 }) {
   const [filters, setFilters] = useState<LineFilters>(EMPTY_FILTERS);
+  const { options: statusDictOptions } = useDict(SHOP_FLOOR_DICT.reportStatus);
   const open = Boolean(target);
   const { data, loading } = useRequest(
     () =>
@@ -2550,40 +2666,55 @@ function DetailDrawer({
     const confirmedLines = chartSourceLines.filter((r) => r.status === "confirmed");
     const tot = sumQtyHours(confirmedLines);
     const plan = summary.plan_qty;
-    const completion =
-      plan != null && plan > 0
-        ? `${round3(Math.min(100, (tot.qty / plan) * 100))}%`
-        : "无计划";
-    const unitTime = tot.qty > 0 ? round3(tot.hours / tot.qty) : null;
-    const hourly = tot.hours > 0 ? round3(tot.qty / tot.hours) : null;
+    const good = summary.finished_good_qty ?? summary.finished_confirmed_qty ?? null;
+    const output = summary.finished_output_qty ?? null;
+    const goodCompletion =
+      plan != null && plan > 0 && good != null
+        ? `${round3(Math.min(100, (Number(good) / plan) * 100))}%`
+        : good == null
+          ? "待成品确认"
+          : "无计划";
+    const passRate =
+      summary.pass_rate != null
+        ? `${summary.pass_rate}%`
+        : output != null && output > 0 && good != null
+          ? `${round3((Number(good) / Number(output)) * 100)}%`
+          : "—";
     const cycle = cycleDays(summary.period_start, summary.period_end);
     return [
       {
-        title: "完成率",
-        value: completion,
+        title: "合格完成率",
+        value: goodCompletion,
         ratio:
           plan != null
-            ? `实际 ${tot.qty} / 计划 ${plan}`
-            : `实际 ${tot.qty}`,
+            ? `合格 ${good ?? "—"} / 计划 ${plan}`
+            : `合格 ${good ?? "—"}`,
+      },
+      {
+        title: "合格率",
+        value: passRate,
+        ratio:
+          output != null
+            ? `合格 ${good ?? "—"} / 总产出 ${output}`
+            : "合格÷总产出",
+      },
+      {
+        title: "合格缺口",
+        value: summary.finished_gap != null ? summary.finished_gap : "—",
+        ratio: "max(0, 计划−合格)",
+      },
+      {
+        title: "总产出",
+        value: output != null ? output : "—",
+        ratio:
+          plan != null && summary.output_progress_pct != null
+            ? `完成 ${summary.output_progress_pct}%`
+            : "成品确认数",
       },
       {
         title: "生产工时",
         value: tot.hours,
-        ratio: "报工投入 · 不含等待",
-      },
-      {
-        title: "单位耗时",
-        value: unitTime != null ? unitTime : "—",
-        ratio:
-          unitTime != null
-            ? `${tot.hours}÷${tot.qty} 小时/件`
-            : "小时/件",
-      },
-      {
-        title: "小时产量",
-        value: hourly != null ? hourly : "—",
-        ratio:
-          hourly != null ? `${tot.qty}÷${tot.hours} 件/小时` : "件/小时",
+        ratio: "报工投入 · 效率用",
       },
       {
         title: "工单周期",
@@ -2660,6 +2791,7 @@ function DetailDrawer({
               lines={chartSourceLines}
               filters={filters}
               summary={summary}
+              finishedByDay={data?.finished_by_day}
               loading={loading}
             />
           </div>
@@ -2724,11 +2856,7 @@ function DetailDrawer({
               style={{ width: 110 }}
               value={filters.status}
               onChange={(v) => setFilters((f) => ({ ...f, status: v }))}
-              options={[
-                { value: "confirmed", label: "已确认" },
-                { value: "pending", label: "待确认" },
-                { value: "rejected", label: "已驳回" },
-              ]}
+              options={statusDictOptions}
             />
             {filterActive ? (
               <Button type="link" onClick={() => setFilters(EMPTY_FILTERS)}>
@@ -2768,17 +2896,11 @@ function DetailDrawer({
                 title: "状态",
                 width: 90,
                 render: (_: unknown, row) => (
-                  <Tag
-                    color={
-                      row.status === "confirmed"
-                        ? "success"
-                        : row.status === "rejected"
-                          ? "error"
-                          : "processing"
-                    }
-                  >
-                    {row.status_label || row.status}
-                  </Tag>
+                  <StatusTag
+                    value={row.status}
+                    typeCode={SHOP_FLOOR_DICT.reportStatus}
+                    colorMap={SHOP_FLOOR_STATUS_COLOR}
+                  />
                 ),
               },
               {
@@ -2823,6 +2945,9 @@ export default function ProgressAnalysisPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [view, setView] = useState<"order" | "work_order">("order");
   const [focus, setFocus] = useState<FocusTarget | null>(null);
+  const { items: linkTypeItems } = useDict(SHOP_FLOOR_DICT.linkType);
+  const linkTypeLabelOf = (code?: string | null) =>
+    linkTypeItems.find((i) => i.value === code && i.status === "active")?.label || code || "—";
   const { data: progress, loading } = useRequest(fetchShopFloorProgress, { immediate: true });
 
   useEffect(() => {
@@ -2960,16 +3085,21 @@ export default function ProgressAnalysisPage() {
             },
             {
               title: "操作",
-              width: 80,
+              width: 56,
+              fixed: "right",
               render: (_: unknown, row) => (
-                <Typography.Link
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openOrder(row);
-                  }}
-                >
-                  详情
-                </Typography.Link>
+                <Tooltip title="详情">
+                  <Button
+                    type="link"
+                    size="small"
+                    aria-label="详情"
+                    icon={<EyeOutlined />}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openOrder(row);
+                    }}
+                  />
+                </Tooltip>
               ),
             },
           ]}
@@ -2987,7 +3117,7 @@ export default function ProgressAnalysisPage() {
             {
               title: "挂接",
               width: 80,
-              render: (_: unknown, row) => <Tag>{row.link_type_label || row.link_type}</Tag>,
+              render: (_: unknown, row) => <Tag>{linkTypeLabelOf(row.link_type)}</Tag>,
             },
             {
               title: "工单 / 产品",
@@ -3034,16 +3164,21 @@ export default function ProgressAnalysisPage() {
             },
             {
               title: "操作",
-              width: 80,
+              width: 56,
+              fixed: "right",
               render: (_: unknown, row) => (
-                <Typography.Link
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openWorkOrderOrProduct(row);
-                  }}
-                >
-                  详情
-                </Typography.Link>
+                <Tooltip title="详情">
+                  <Button
+                    type="link"
+                    size="small"
+                    aria-label="详情"
+                    icon={<EyeOutlined />}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openWorkOrderOrProduct(row);
+                    }}
+                  />
+                </Tooltip>
               ),
             },
           ]}

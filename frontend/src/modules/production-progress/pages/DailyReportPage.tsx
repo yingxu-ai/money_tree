@@ -16,29 +16,47 @@
   Table,
   Tag,
   TimePicker,
+  Tooltip,
   Typography,
   message,
 } from "antd";
-import { CheckOutlined, CloseOutlined, DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import {
+  CheckOutlined,
+  CloseOutlined,
+  DeleteOutlined,
+  EditOutlined,
+  EyeOutlined,
+  FormOutlined,
+  PlusOutlined,
+  RedoOutlined,
+} from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
 import {
   confirmShopFloorFinished,
+  correctShopFloorReport,
   deleteShopFloorReport,
   fetchShopFloorReports,
   fetchShopFloorShiftHint,
   fetchShopFloorStats,
+  resubmitShopFloorReport,
   reviewShopFloorReport,
   reviewShopFloorReportsBatch,
   submitShopFloorReportsBatch,
   updateShopFloorSettings,
+  type ShopFloorAuditEntry,
   type ShopFloorReportItem,
 } from "@/modules/production-progress/api/progress";
 import { BarChart, PieChart } from "@/charts";
 import { KpiRow } from "@/components/blocks";
 import { AuthButton, DataTable, FormModal, PageHeader, StatusTag } from "@/components/kit";
+import { useDict } from "@/hooks/useDict";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
+import {
+  SHOP_FLOOR_DICT,
+  SHOP_FLOOR_STATUS_COLOR,
+} from "@/modules/production-progress/shopFloorDict";
 import { usePermission } from "@/permissions";
 import { useAuthStore } from "@/stores/authStore";
 
@@ -52,6 +70,8 @@ type FinishedRow = {
   day_suggested_qty?: number;
   last_process?: string;
   confirmed_qty?: number | null;
+  /** 质检合格数量 */
+  qualified_qty?: number | null;
   day_confirmed_qty?: number | null;
   status?: string | null;
   shift_name?: string;
@@ -65,7 +85,61 @@ type FinishedRow = {
   confirmed_at?: string | null;
   reject_note?: string | null;
   confirm_id?: string | null;
+  history?: ShopFloorAuditEntry[];
 };
+
+function auditValSame(a: unknown, b: unknown) {
+  return String(a ?? "") === String(b ?? "");
+}
+
+/** 说明列：成品/质检/数量变更；相同或首次写入只展示现值，不写「由 12 改为 12」 */
+function formatAuditField(label: string, raw: unknown): string | null {
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "object" && raw !== null && "from" in raw && "to" in raw) {
+    const c = raw as { from: unknown; to: unknown };
+    const toText = String(c.to ?? "—");
+    // 首次写入或未变更：只展示当前值
+    if (c.from == null || c.from === "" || auditValSame(c.from, c.to)) {
+      return `${label} ${toText}`;
+    }
+    return `${label} ${String(c.from)} → ${toText}`;
+  }
+  if (typeof raw === "number" || typeof raw === "string") {
+    return `${label} ${raw}`;
+  }
+  return null;
+}
+
+function formatAuditNote(entry: ShopFloorAuditEntry): string {
+  const note = (entry.note || "").trim();
+  const changes = entry.changes;
+  const parts: string[] = [];
+
+  if (changes && typeof changes === "object") {
+    const finished = formatAuditField("成品", changes.confirmed_qty);
+    const qualified = formatAuditField("质检合格", changes.qualified_qty);
+    const qty = formatAuditField("数量", changes.qty);
+    const proc = formatAuditField("工序", changes.process_name);
+    // 成品确认优先展示成品+质检；工序报工用数量
+    if (finished || qualified) {
+      if (finished) parts.push(finished);
+      if (qualified) parts.push(qualified);
+    } else if (qty) {
+      parts.push(qty);
+    }
+    if (proc) parts.push(proc);
+  }
+
+  if (note) {
+    if (entry.action === "reject") {
+      parts.push(`原因：${note}`);
+    } else {
+      parts.push(note);
+    }
+  }
+
+  return parts.length ? parts.join(" · ") : "—";
+}
 
 type FinishAction = "apply" | "confirm" | "modify";
 
@@ -100,17 +174,6 @@ function buildDateProductRowSpans(rows: FinishedRow[]) {
 }
 
 const { RangePicker } = DatePicker;
-
-const STATUS_LABEL: Record<string, string> = {
-  pending: "待确认",
-  confirmed: "已确认",
-  rejected: "已驳回",
-};
-const STATUS_COLOR: Record<string, string> = {
-  pending: "orange",
-  confirmed: "green",
-  rejected: "default",
-};
 
 type LinkType = "work_order" | "product";
 
@@ -167,9 +230,18 @@ export default function DailyReportPage() {
   const [finishAction, setFinishAction] = useState<FinishAction>("confirm");
   const [finishRow, setFinishRow] = useState<FinishedRow | null>(null);
   const [finishQty, setFinishQty] = useState<number>(0);
+  const [finishQualifiedQty, setFinishQualifiedQty] = useState<number>(0);
   const [finishDate, setFinishDate] = useState<Dayjs>(() => dayjs());
   const [finishProduct, setFinishProduct] = useState<string | undefined>();
+  /** 从表格行进入时锁定产品，避免错行改到别的产品 */
+  const [finishProductLocked, setFinishProductLocked] = useState(false);
   const [finishShiftFamilyId, setFinishShiftFamilyId] = useState<string | undefined>();
+  /** 打开弹窗时的原数量，用于覆盖提示 */
+  const [finishBaseline, setFinishBaseline] = useState<{
+    qty: number | null;
+    qualified: number | null;
+    hasWritten: boolean;
+  } | null>(null);
   const [finishRejectOpen, setFinishRejectOpen] = useState(false);
   const [finishRejectRow, setFinishRejectRow] = useState<FinishedRow | null>(null);
   const [finishRejectNote, setFinishRejectNote] = useState("");
@@ -178,9 +250,35 @@ export default function DailyReportPage() {
   const [graceMinutes, setGraceMinutes] = useState(30);
   const [backfillDays, setBackfillDays] = useState(7);
   const [submitWorkDate, setSubmitWorkDate] = useState<Dayjs>(() => dayjs());
+  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailReport, setDetailReport] = useState<ShopFloorReportItem | null>(null);
+  const [detailFinished, setDetailFinished] = useState<FinishedRow | null>(null);
+  const [resubmitOpen, setResubmitOpen] = useState(false);
+  const [resubmitRow, setResubmitRow] = useState<ShopFloorReportItem | null>(null);
+  const [resubmitQty, setResubmitQty] = useState(0);
+  const [resubmitProcess, setResubmitProcess] = useState("");
+  const [resubmitNote, setResubmitNote] = useState("");
+  const [correctOpen, setCorrectOpen] = useState(false);
+  const [correctRow, setCorrectRow] = useState<ShopFloorReportItem | null>(null);
+  const [correctQty, setCorrectQty] = useState(0);
+  const [correctNote, setCorrectNote] = useState("");
   const [form] = Form.useForm<{ person_id?: string; rows: BatchRow[] }>();
   const { hasPermission } = usePermission();
   const canReview = hasPermission(PERM_REVIEW);
+  const canReport = hasPermission(PERM_REPORT);
+  const { options: statusDictOptions, items: statusDictItems } = useDict(
+    SHOP_FLOOR_DICT.reportStatus,
+  );
+  const { items: auditActionItems } = useDict(SHOP_FLOOR_DICT.auditAction);
+  const { options: linkTypeOptions, items: linkTypeItems } = useDict(SHOP_FLOOR_DICT.linkType);
+  const statusLabelOf = (code?: string | null) =>
+    statusDictItems.find((i) => i.value === code && i.status === "active")?.label || code || "—";
+  const linkTypeLabelOf = (code?: string | null) =>
+    linkTypeItems.find((i) => i.value === code && i.status === "active")?.label || code || "—";
+  const actionLabelOf = (entry: ShopFloorAuditEntry) =>
+    auditActionItems.find((i) => i.value === entry.action && i.status === "active")?.label ||
+    entry.action_label ||
+    entry.action;
   const authUser = useAuthStore((s) => s.user);
   const actorName =
     (authUser?.display_name || "").trim() ||
@@ -276,9 +374,21 @@ export default function DailyReportPage() {
         title: "报工状态",
         value: pendingN,
         parts: [
-          { label: "驳回", value: rejectedN },
-          { label: "待确认", value: pendingN },
-          { label: "已确认", value: confirmedN },
+          {
+            label:
+              statusDictOptions.find((o) => o.value === "rejected")?.label || "已驳回",
+            value: rejectedN,
+          },
+          {
+            label:
+              statusDictOptions.find((o) => o.value === "pending")?.label || "待确认",
+            value: pendingN,
+          },
+          {
+            label:
+              statusDictOptions.find((o) => o.value === "confirmed")?.label || "已确认",
+            value: confirmedN,
+          },
         ],
       },
       {
@@ -291,7 +401,7 @@ export default function DailyReportPage() {
         ratio: stats?.finished?.note?.slice(0, 24),
       },
     ];
-  }, [att, stats, pendingN, confirmedN, rejectedN]);
+  }, [att, stats, pendingN, confirmedN, rejectedN, statusDictOptions, grace]);
 
   const processChart = useMemo(
     () => (stats?.by_process ?? []).map((p) => ({ label: p.name, value: p.qty })),
@@ -597,6 +707,75 @@ export default function DailyReportPage() {
     },
   );
 
+  const openDetailReport = (row: ShopFloorReportItem) => {
+    setDetailFinished(null);
+    setDetailReport(row);
+    setDetailOpen(true);
+  };
+
+  const openDetailFinished = (row: FinishedRow) => {
+    setDetailReport(null);
+    setDetailFinished(row);
+    setDetailOpen(true);
+  };
+
+  const openResubmit = (row: ShopFloorReportItem) => {
+    setResubmitRow(row);
+    setResubmitQty(Number(row.qty) || 0);
+    setResubmitProcess(row.process_name || "");
+    setResubmitNote(row.note || "");
+    setResubmitOpen(true);
+  };
+
+  const openCorrect = (row: ShopFloorReportItem) => {
+    setCorrectRow(row);
+    setCorrectQty(Number(row.qty) || 0);
+    setCorrectNote("");
+    setCorrectOpen(true);
+  };
+
+  const { mutate: doResubmit, loading: resubmitting } = useMutation(
+    async () => {
+      if (!resubmitRow) throw new Error("无重报记录");
+      return resubmitShopFloorReport(resubmitRow.id, {
+        qty: resubmitQty,
+        process_name: resubmitProcess.trim(),
+        note: resubmitNote.trim(),
+        submitted_by: actorName,
+      });
+    },
+    {
+      successMessage: "已重报，等待确认",
+      onSuccess: () => {
+        setResubmitOpen(false);
+        setResubmitRow(null);
+        refreshAll();
+      },
+    },
+  );
+
+  const { mutate: doCorrect, loading: correcting } = useMutation(
+    async () => {
+      if (!correctRow) throw new Error("无修正记录");
+      const reason = correctNote.trim();
+      if (!reason) throw new Error("请填写修正原因");
+      return correctShopFloorReport(correctRow.id, {
+        qty: correctQty,
+        note: reason,
+        reviewed_by: actorName,
+      });
+    },
+    {
+      successMessage: "已修正，等待再确认",
+      onSuccess: () => {
+        setCorrectOpen(false);
+        setCorrectRow(null);
+        setCorrectNote("");
+        refreshAll();
+      },
+    },
+  );
+
   const finishProductOptions = useMemo(() => {
     const byValue = new Map<
       string,
@@ -660,6 +839,7 @@ export default function DailyReportPage() {
         work_date: workDate,
         product,
         confirmed_qty: finishQty,
+        qualified_qty: finishQualifiedQty,
         suggested_qty: suggested,
         action: finishAction,
         confirmed_by: actorName,
@@ -680,6 +860,8 @@ export default function DailyReportPage() {
         setFinishOpen(false);
         setFinishRow(null);
         setFinishShiftFamilyId(undefined);
+        setFinishProductLocked(false);
+        setFinishBaseline(null);
         refreshAll();
       },
     },
@@ -699,10 +881,13 @@ export default function DailyReportPage() {
           ? row.shift_name
           : shiftOptions.find((s) => s.value === fam)?.label;
       if (!fam && !shiftName) throw new Error("缺少班次，无法驳回");
+      const finished = Number(row.confirmed_qty ?? row.suggested_qty ?? 0);
       return confirmShopFloorFinished({
         work_date: row.work_date,
         product: row.product,
-        confirmed_qty: row.confirmed_qty ?? row.suggested_qty ?? 0,
+        confirmed_qty: finished,
+        qualified_qty:
+          row.qualified_qty != null ? Number(row.qualified_qty) : finished,
         suggested_qty: Number(row.suggested_qty) || 0,
         action: "reject",
         confirmed_by: actorName,
@@ -728,30 +913,150 @@ export default function DailyReportPage() {
     setFinishRow(row);
     setFinishDate(dayjs(row.work_date));
     setFinishProduct(row.product);
+    setFinishProductLocked(true);
     const fam =
       row.shift_family_id ||
       shiftOptions.find((s) => s.label === row.shift_name)?.value;
     setFinishShiftFamilyId(fam || undefined);
     const suggested = Number(row.suggested_qty);
-    setFinishQty(
+    const hasWritten =
+      row.confirmed_qty != null ||
+      row.qualified_qty != null ||
+      row.status === "confirmed" ||
+      row.status === "pending";
+    const finished =
       row.confirmed_qty != null && row.confirmed_qty !== undefined
         ? Number(row.confirmed_qty)
         : Number.isFinite(suggested)
           ? suggested
-          : 0,
-    );
+          : 0;
+    const qualified =
+      row.qualified_qty != null && row.qualified_qty !== undefined
+        ? Number(row.qualified_qty)
+        : finished;
+    setFinishQty(finished);
+    setFinishQualifiedQty(qualified);
+    setFinishBaseline({
+      qty: row.confirmed_qty != null ? Number(row.confirmed_qty) : null,
+      qualified: row.qualified_qty != null ? Number(row.qualified_qty) : null,
+      hasWritten,
+    });
     setFinishOpen(true);
   };
 
-  const openFinishCreate = () => {
+  /** 手工登记；若从某行进入则预填并锁定产品 */
+  const openFinishCreate = (fromRow?: FinishedRow) => {
     setFinishAction("apply");
-    setFinishRow(null);
-    setFinishDate(range[1] || dayjs());
-    setFinishProduct(undefined);
-    setFinishShiftFamilyId(undefined);
-    setFinishQty(0);
+    setFinishRow(fromRow || null);
+    if (fromRow) {
+      setFinishDate(dayjs(fromRow.work_date));
+      setFinishProduct(fromRow.product);
+      setFinishProductLocked(true);
+      const fam =
+        fromRow.shift_family_id ||
+        shiftOptions.find((s) => s.label === fromRow.shift_name)?.value;
+      setFinishShiftFamilyId(fam || undefined);
+      const suggested = Number(fromRow.suggested_qty) || 0;
+      const finished =
+        fromRow.confirmed_qty != null ? Number(fromRow.confirmed_qty) : suggested;
+      const qualified =
+        fromRow.qualified_qty != null ? Number(fromRow.qualified_qty) : finished;
+      setFinishQty(finished);
+      setFinishQualifiedQty(qualified);
+      setFinishBaseline({
+        qty: fromRow.confirmed_qty != null ? Number(fromRow.confirmed_qty) : null,
+        qualified: fromRow.qualified_qty != null ? Number(fromRow.qualified_qty) : null,
+        hasWritten:
+          fromRow.confirmed_qty != null ||
+          fromRow.qualified_qty != null ||
+          fromRow.status === "confirmed" ||
+          fromRow.status === "pending",
+      });
+    } else {
+      setFinishDate(range[1] || dayjs());
+      setFinishProduct(undefined);
+      setFinishProductLocked(false);
+      setFinishShiftFamilyId(undefined);
+      setFinishQty(0);
+      setFinishQualifiedQty(0);
+      setFinishBaseline(null);
+    }
     setFinishOpen(true);
   };
+
+  const findExistingFinishSlot = () => {
+    const workDate = finishDate.format("YYYY-MM-DD");
+    const product = (finishProduct || "").trim();
+    const { shiftFamilyId, shiftName } = resolveFinishShift(finishRow);
+    if (!workDate || !product) return null;
+    return (
+      finishedRows.find((r) => {
+        if ((r.work_date || "") !== workDate) return false;
+        if ((r.product || "") !== product) return false;
+        const sameFam =
+          shiftFamilyId && r.shift_family_id && r.shift_family_id === shiftFamilyId;
+        const sameName =
+          shiftName && r.shift_name && r.shift_name !== "—" && r.shift_name === shiftName;
+        return Boolean(sameFam || sameName);
+      }) || null
+    );
+  };
+
+  /** 已有数据改写时二次确认；取消则保持原弹窗打开 */
+  const submitFinishWithOverwriteGuard = () =>
+    new Promise<void>((resolve, reject) => {
+      const proceed = async () => {
+        try {
+          await doFinishConfirm();
+          resolve();
+        } catch (e) {
+          reject(e);
+        }
+      };
+      if (finishAction === "apply") {
+        const existing = findExistingFinishSlot();
+        const written =
+          existing &&
+          (existing.status === "confirmed" ||
+            existing.status === "pending" ||
+            existing.confirmed_qty != null);
+        if (written) {
+          Modal.confirm({
+            title: "覆盖已有成品记录？",
+            content: `「${existing!.work_date} · ${existing!.product} · ${
+              existing!.shift_name || "班次"
+            }」已有${
+              existing!.status === "confirmed" ? "已确认" : "待确认"
+            }数量（成品 ${existing!.confirmed_qty ?? "—"} / 合格 ${
+              existing!.qualified_qty ?? existing!.confirmed_qty ?? "—"
+            }）。继续将按本次填写覆盖，是否继续？`,
+            okText: "覆盖并提交",
+            cancelText: "取消",
+            onOk: proceed,
+            onCancel: () => reject(),
+          });
+          return;
+        }
+      } else if (
+        finishBaseline?.hasWritten &&
+        (finishBaseline.qty != null || finishBaseline.qualified != null) &&
+        (finishQty !== (finishBaseline.qty ?? finishQty) ||
+          finishQualifiedQty !== (finishBaseline.qualified ?? finishQualifiedQty))
+      ) {
+        Modal.confirm({
+          title: "覆盖已填数量？",
+          content: `原成品 ${finishBaseline.qty ?? "—"} / 合格 ${
+            finishBaseline.qualified ?? "—"
+          }，将改为成品 ${finishQty} / 合格 ${finishQualifiedQty}。是否覆盖？`,
+          okText: "覆盖",
+          cancelText: "取消",
+          onOk: proceed,
+          onCancel: () => reject(),
+        });
+        return;
+      }
+      void proceed();
+    });
 
   const openFinishReject = (row: FinishedRow) => {
     setFinishRejectRow(row);
@@ -886,7 +1191,11 @@ export default function DailyReportPage() {
               {stats?.finished?.note ||
                 "同日同产品合并；按班确认/修改/驳回；日合计=各班已确认之和"}
             </Typography.Text>
-            <AuthButton size="small" permission={PERM_REVIEW} onClick={openFinishCreate}>
+            <AuthButton
+              size="small"
+              permission={PERM_REVIEW}
+              onClick={() => openFinishCreate()}
+            >
               手工登记
             </AuthButton>
           </Space>
@@ -935,31 +1244,61 @@ export default function DailyReportPage() {
               render: (v: string) => v || "—",
             },
             {
-              title: "本班数量",
+              title: "本班成品",
               dataIndex: "confirmed_qty",
-              width: 110,
+              width: 100,
               render: (v: number | null | undefined, row: FinishedRow) => {
                 if (row.status === "rejected") {
                   return (
-                    <Tag color="default" title={row.reject_note || undefined}>
-                      已驳回
+                    <Tag
+                      color={SHOP_FLOOR_STATUS_COLOR.rejected}
+                      title={row.reject_note || undefined}
+                    >
+                      {statusLabelOf("rejected")}
                     </Tag>
                   );
                 }
                 if (row.status === "pending" && v != null) {
-                  return <Tag color="orange">{v}·待确认</Tag>;
-                }
-                if (row.status === "confirmed" && v != null) {
-                  return <Tag color="green">{v}</Tag>;
+                  return (
+                    <Tag color={SHOP_FLOOR_STATUS_COLOR.pending}>
+                      {v}·{statusLabelOf("pending")}
+                    </Tag>
+                  );
                 }
                 if (v != null) return <Tag>{v}</Tag>;
-                return <Tag>待确认</Tag>;
+                return <Tag>{statusLabelOf("pending")}</Tag>;
               },
             },
             {
-              title: "日合计",
+              title: "质检合格",
+              dataIndex: "qualified_qty",
+              width: 100,
+              render: (v: number | null | undefined, row: FinishedRow) => {
+                if (row.status === "rejected") return "—";
+                const show =
+                  v != null
+                    ? Number(v)
+                    : row.confirmed_qty != null
+                      ? Number(row.confirmed_qty)
+                      : null;
+                if (show == null) return "—";
+                if (row.status === "confirmed") {
+                  return <Tag color={SHOP_FLOOR_STATUS_COLOR.confirmed}>{show}</Tag>;
+                }
+                if (row.status === "pending") {
+                  return (
+                    <Tag color={SHOP_FLOOR_STATUS_COLOR.pending}>
+                      {show}·{statusLabelOf("pending")}
+                    </Tag>
+                  );
+                }
+                return show;
+              },
+            },
+            {
+              title: "日合计(合格)",
               dataIndex: "day_confirmed_qty",
-              width: 90,
+              width: 110,
               onCell: (_: FinishedRow, index?: number) => ({
                 rowSpan: index == null ? 1 : finishedSpans.dayQtySpan[index] || 0,
               }),
@@ -996,73 +1335,131 @@ export default function DailyReportPage() {
             },
             {
               title: "操作",
-              width: 168,
+              width: 136,
               fixed: "right",
               render: (_: unknown, row: FinishedRow) => {
+                const detailBtn = (
+                  <Tooltip title="详情">
+                    <Button
+                      type="link"
+                      size="small"
+                      aria-label="详情"
+                      icon={<EyeOutlined />}
+                      onClick={() => openDetailFinished(row)}
+                    />
+                  </Tooltip>
+                );
                 if (!canReview) {
-                  return (
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      无确认权限
-                    </Typography.Text>
-                  );
+                  return <Space size={0}>{detailBtn}</Space>;
                 }
                 const st = row.status;
                 const noShift = !row.shift_name || row.shift_name === "—";
                 if (noShift && !row.shift_family_id) {
                   return (
-                    <Button type="link" size="small" onClick={openFinishCreate}>
-                      去登记
-                    </Button>
+                    <Space size={0} wrap={false}>
+                      {detailBtn}
+                      <Tooltip title="去登记">
+                        <Button
+                          type="link"
+                          size="small"
+                          aria-label="去登记"
+                          icon={<FormOutlined />}
+                          onClick={() => openFinishCreate(row)}
+                        />
+                      </Tooltip>
+                    </Space>
                   );
                 }
                 if (st === "confirmed") {
                   return (
-                    <Space size={0}>
-                      <Button type="link" size="small" onClick={() => openFinish(row, "modify")}>
-                        修改
-                      </Button>
-                      <Button
-                        type="link"
-                        size="small"
-                        danger
-                        onClick={() => openFinishReject(row)}
-                      >
-                        驳回
-                      </Button>
+                    <Space size={0} wrap={false}>
+                      {detailBtn}
+                      <Tooltip title="修改">
+                        <Button
+                          type="link"
+                          size="small"
+                          aria-label="修改"
+                          icon={<EditOutlined />}
+                          onClick={() => openFinish(row, "modify")}
+                        />
+                      </Tooltip>
+                      <Tooltip title="驳回">
+                        <Button
+                          type="link"
+                          size="small"
+                          danger
+                          aria-label="驳回"
+                          icon={<CloseOutlined />}
+                          onClick={() => openFinishReject(row)}
+                        />
+                      </Tooltip>
                     </Space>
                   );
                 }
                 if (st === "pending") {
                   return (
-                    <Space size={0}>
-                      <Button type="link" size="small" onClick={() => openFinish(row, "confirm")}>
-                        确认
-                      </Button>
-                      <Button type="link" size="small" onClick={() => openFinish(row, "modify")}>
-                        修改
-                      </Button>
-                      <Button
-                        type="link"
-                        size="small"
-                        danger
-                        onClick={() => openFinishReject(row)}
-                      >
-                        驳回
-                      </Button>
+                    <Space size={0} wrap={false}>
+                      {detailBtn}
+                      <Tooltip title="确认">
+                        <Button
+                          type="link"
+                          size="small"
+                          aria-label="确认"
+                          icon={<CheckOutlined />}
+                          onClick={() => openFinish(row, "confirm")}
+                        />
+                      </Tooltip>
+                      <Tooltip title="修改">
+                        <Button
+                          type="link"
+                          size="small"
+                          aria-label="修改"
+                          icon={<EditOutlined />}
+                          onClick={() => openFinish(row, "modify")}
+                        />
+                      </Tooltip>
+                      <Tooltip title="驳回">
+                        <Button
+                          type="link"
+                          size="small"
+                          danger
+                          aria-label="驳回"
+                          icon={<CloseOutlined />}
+                          onClick={() => openFinishReject(row)}
+                        />
+                      </Tooltip>
                     </Space>
                   );
                 }
                 if (st === "rejected") {
                   return (
-                    <Button type="link" size="small" onClick={() => openFinish(row, "confirm")}>
-                      重新确认
-                    </Button>
+                    <Space size={0} wrap={false}>
+                      {detailBtn}
+                      <Tooltip title="重新确认">
+                        <Button
+                          type="link"
+                          size="small"
+                          aria-label="重新确认"
+                          icon={<CheckOutlined />}
+                          onClick={() => openFinish(row, "confirm")}
+                        />
+                      </Tooltip>
+                    </Space>
                   );
                 }
                 return (
-                  <Button type="link" size="small" onClick={() => openFinish(row, "confirm")}>
-                    确认
-                  </Button>
+                  <Space size={0} wrap={false}>
+                    {detailBtn}
+                    <Tooltip title="确认">
+                      <Button
+                        type="link"
+                        size="small"
+                        aria-label="确认"
+                        icon={<CheckOutlined />}
+                        onClick={() => openFinish(row, "confirm")}
+                      />
+                    </Tooltip>
+                  </Space>
                 );
               },
             },
@@ -1084,11 +1481,7 @@ export default function DailyReportPage() {
               style={{ width: 120 }}
               value={statusFilter}
               onChange={setStatusFilter}
-              options={[
-                { value: "pending", label: "待确认" },
-                { value: "confirmed", label: "已确认" },
-                { value: "rejected", label: "已驳回" },
-              ]}
+              options={statusDictOptions}
             />
             {canReview ? (
               <>
@@ -1139,7 +1532,11 @@ export default function DailyReportPage() {
             dataIndex: "status",
             width: 90,
             render: (v: string) => (
-              <StatusTag value={v} labelMap={STATUS_LABEL} colorMap={STATUS_COLOR} />
+              <StatusTag
+                value={v}
+                typeCode={SHOP_FLOOR_DICT.reportStatus}
+                colorMap={SHOP_FLOOR_STATUS_COLOR}
+              />
             ),
           },
           {
@@ -1179,7 +1576,7 @@ export default function DailyReportPage() {
             width: 180,
             render: (_: unknown, row) => (
               <span>
-                <Tag>{row.link_type_label || row.link_type}</Tag>
+                <Tag>{linkTypeLabelOf(row.link_type)}</Tag>
                 {row.work_order_label || row.work_order_code || row.product_display || "—"}
               </span>
             ),
@@ -1233,7 +1630,7 @@ export default function DailyReportPage() {
           },
           {
             title: "操作",
-            width: 200,
+            width: 168,
             fixed: "right",
             render: (_: unknown, row) => {
               const dayDiff = dayjs(todayStr).diff(dayjs(row.work_date), "day");
@@ -1242,43 +1639,89 @@ export default function DailyReportPage() {
                 dayDiff <= historyDays &&
                 (row.status === "pending" || row.status === "rejected");
               return (
-                <Space size={4}>
-                  {row.status === "pending" ? (
-                    <>
-                      <AuthButton
-                        type="link"
-                        size="small"
-                        icon={<CheckOutlined />}
-                        permission={PERM_REVIEW}
-                        loading={reviewing}
-                        onClick={() => doReview({ id: row.id, action: "confirm" })}
-                      >
-                        确认
-                      </AuthButton>
-                      <AuthButton
-                        type="link"
-                        size="small"
-                        danger
-                        icon={<CloseOutlined />}
-                        permission={PERM_REVIEW}
-                        loading={reviewing}
-                        onClick={() => openReject(row.id)}
-                      >
-                        驳回
-                      </AuthButton>
-                    </>
-                  ) : null}
-                  {canDelete ? (
-                    <AuthButton
+                <Space size={0} wrap={false}>
+                  <Tooltip title="详情">
+                    <Button
                       type="link"
                       size="small"
-                      danger
-                      icon={<DeleteOutlined />}
-                      permission={PERM_REPORT}
-                      onClick={() => doDelete(row.id)}
-                    >
-                      删除
-                    </AuthButton>
+                      aria-label="详情"
+                      icon={<EyeOutlined />}
+                      onClick={() => openDetailReport(row)}
+                    />
+                  </Tooltip>
+                  {row.status === "pending" ? (
+                    <>
+                      <Tooltip title="确认">
+                        <span>
+                          <AuthButton
+                            type="link"
+                            size="small"
+                            aria-label="确认"
+                            icon={<CheckOutlined />}
+                            permission={PERM_REVIEW}
+                            loading={reviewing}
+                            onClick={() => doReview({ id: row.id, action: "confirm" })}
+                          />
+                        </span>
+                      </Tooltip>
+                      <Tooltip title="驳回">
+                        <span>
+                          <AuthButton
+                            type="link"
+                            size="small"
+                            danger
+                            aria-label="驳回"
+                            icon={<CloseOutlined />}
+                            permission={PERM_REVIEW}
+                            loading={reviewing}
+                            onClick={() => openReject(row.id)}
+                          />
+                        </span>
+                      </Tooltip>
+                    </>
+                  ) : null}
+                  {row.status === "rejected" && canReport ? (
+                    <Tooltip title="重报">
+                      <span>
+                        <AuthButton
+                          type="link"
+                          size="small"
+                          aria-label="重报"
+                          icon={<RedoOutlined />}
+                          permission={PERM_REPORT}
+                          onClick={() => openResubmit(row)}
+                        />
+                      </span>
+                    </Tooltip>
+                  ) : null}
+                  {row.status === "confirmed" && canReview ? (
+                    <Tooltip title="修正">
+                      <span>
+                        <AuthButton
+                          type="link"
+                          size="small"
+                          aria-label="修正"
+                          icon={<EditOutlined />}
+                          permission={PERM_REVIEW}
+                          onClick={() => openCorrect(row)}
+                        />
+                      </span>
+                    </Tooltip>
+                  ) : null}
+                  {canDelete ? (
+                    <Tooltip title="删除">
+                      <span>
+                        <AuthButton
+                          type="link"
+                          size="small"
+                          danger
+                          aria-label="删除"
+                          icon={<DeleteOutlined />}
+                          permission={PERM_REPORT}
+                          onClick={() => doDelete(row.id)}
+                        />
+                      </span>
+                    </Tooltip>
                   ) : null}
                 </Space>
               );
@@ -1310,6 +1753,146 @@ export default function DailyReportPage() {
             { title: "班次", dataIndex: "shift_name", width: 100 },
           ]}
         />
+      </Drawer>
+
+      <Drawer
+        title={
+          detailReport
+            ? `报工详情 · ${detailReport.person_name || ""} · ${detailReport.work_date || ""}`
+            : detailFinished
+              ? `成品详情 · ${detailFinished.product || ""} · ${detailFinished.shift_name || ""}`
+              : "审计详情"
+        }
+        open={detailOpen}
+        onClose={() => {
+          setDetailOpen(false);
+          setDetailReport(null);
+          setDetailFinished(null);
+        }}
+        width={520}
+      >
+        {detailReport ? (
+          <Space direction="vertical" style={{ width: "100%" }} size={12}>
+            <div>
+              <Typography.Text type="secondary">当前状态</Typography.Text>
+              <div>
+                <StatusTag
+                  value={detailReport.status}
+                  typeCode={SHOP_FLOOR_DICT.reportStatus}
+                  colorMap={SHOP_FLOOR_STATUS_COLOR}
+                />
+              </div>
+            </div>
+            <Row gutter={12}>
+              <Col span={12}>
+                <Typography.Text type="secondary">数量</Typography.Text>
+                <div>{detailReport.qty}</div>
+              </Col>
+              <Col span={12}>
+                <Typography.Text type="secondary">工序</Typography.Text>
+                <div>{detailReport.process_name || "—"}</div>
+              </Col>
+            </Row>
+            {detailReport.status === "rejected" && detailReport.review_note ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="驳回原因"
+                description={detailReport.review_note}
+              />
+            ) : null}
+            <Typography.Text strong>操作历史</Typography.Text>
+            <Table
+              size="small"
+              pagination={false}
+              rowKey={(r) => r.id}
+              locale={{ emptyText: "暂无历史（旧数据可能无留痕）" }}
+              dataSource={[...(detailReport.history || [])].reverse()}
+              columns={[
+                {
+                  title: "时间",
+                  dataIndex: "at",
+                  width: 140,
+                  render: (v: string) => formatDateTime(v),
+                },
+                {
+                  title: "动作",
+                  width: 110,
+                  render: (_: unknown, r: ShopFloorAuditEntry) => actionLabelOf(r),
+                },
+                { title: "操作人", dataIndex: "actor", width: 80 },
+                {
+                  title: "说明",
+                  render: (_: unknown, r: ShopFloorAuditEntry) => formatAuditNote(r),
+                },
+              ]}
+            />
+          </Space>
+        ) : null}
+        {detailFinished ? (
+          <Space direction="vertical" style={{ width: "100%" }} size={12}>
+            <div>
+              <Typography.Text type="secondary">当前状态</Typography.Text>
+              <div>
+                <StatusTag
+                  value={detailFinished.status || "pending"}
+                  typeCode={SHOP_FLOOR_DICT.reportStatus}
+                  colorMap={SHOP_FLOOR_STATUS_COLOR}
+                />
+              </div>
+            </div>
+            <Row gutter={12}>
+              <Col span={8}>
+                <Typography.Text type="secondary">本班成品</Typography.Text>
+                <div>{detailFinished.confirmed_qty ?? "—"}</div>
+              </Col>
+              <Col span={8}>
+                <Typography.Text type="secondary">质检合格</Typography.Text>
+                <div>
+                  {detailFinished.qualified_qty ?? detailFinished.confirmed_qty ?? "—"}
+                </div>
+              </Col>
+              <Col span={8}>
+                <Typography.Text type="secondary">归属日</Typography.Text>
+                <div>{detailFinished.work_date}</div>
+              </Col>
+            </Row>
+            {detailFinished.status === "rejected" && detailFinished.reject_note ? (
+              <Alert
+                type="warning"
+                showIcon
+                message="驳回原因"
+                description={detailFinished.reject_note}
+              />
+            ) : null}
+            <Typography.Text strong>操作历史</Typography.Text>
+            <Table
+              size="small"
+              pagination={false}
+              rowKey={(r) => r.id}
+              locale={{ emptyText: "暂无历史（未确认或旧数据可能无留痕）" }}
+              dataSource={[...(detailFinished.history || [])].reverse()}
+              columns={[
+                {
+                  title: "时间",
+                  dataIndex: "at",
+                  width: 140,
+                  render: (v: string) => formatDateTime(v),
+                },
+                {
+                  title: "动作",
+                  width: 110,
+                  render: (_: unknown, r: ShopFloorAuditEntry) => actionLabelOf(r),
+                },
+                { title: "操作人", dataIndex: "actor", width: 80 },
+                {
+                  title: "说明",
+                  render: (_: unknown, r: ShopFloorAuditEntry) => formatAuditNote(r),
+                },
+              ]}
+            />
+          </Space>
+        ) : null}
       </Drawer>
 
       <Modal
@@ -1350,6 +1933,124 @@ export default function DailyReportPage() {
       </Modal>
 
       <Modal
+        title={`驳回后重报 · ${resubmitRow?.person_name || ""} · ${resubmitRow?.work_date || ""}`}
+        open={resubmitOpen}
+        destroyOnHidden
+        confirmLoading={resubmitting}
+        okText="提交重报"
+        onCancel={() => {
+          setResubmitOpen(false);
+          setResubmitRow(null);
+        }}
+        onOk={async () => {
+          if (resubmitQty <= 0) {
+            message.warning("完成数量须大于 0");
+            return;
+          }
+          if (!resubmitProcess.trim()) {
+            message.warning("请填写工序");
+            return;
+          }
+          await doResubmit();
+        }}
+      >
+        {resubmitRow?.review_note ? (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="上次驳回原因"
+            description={resubmitRow.review_note}
+          />
+        ) : null}
+        <Space direction="vertical" style={{ width: "100%" }} size={12}>
+          <div>
+            <Typography.Text style={{ display: "block", marginBottom: 6 }}>工序</Typography.Text>
+            <Input
+              value={resubmitProcess}
+              onChange={(e) => setResubmitProcess(e.target.value)}
+              placeholder="工序名称"
+            />
+          </div>
+          <div>
+            <Typography.Text style={{ display: "block", marginBottom: 6 }}>数量</Typography.Text>
+            <InputNumber
+              min={0.01}
+              style={{ width: "100%" }}
+              value={resubmitQty}
+              onChange={(v) => setResubmitQty(Number(v) || 0)}
+            />
+          </div>
+          <div>
+            <Typography.Text style={{ display: "block", marginBottom: 6 }}>备注</Typography.Text>
+            <Input.TextArea
+              rows={3}
+              maxLength={200}
+              showCount
+              value={resubmitNote}
+              onChange={(e) => setResubmitNote(e.target.value)}
+              placeholder="可选：说明改正内容"
+            />
+          </div>
+        </Space>
+      </Modal>
+
+      <Modal
+        title={`修正已确认报工 · ${correctRow?.person_name || ""} · ${correctRow?.work_date || ""}`}
+        open={correctOpen}
+        destroyOnHidden
+        confirmLoading={correcting}
+        okText="提交修正"
+        onCancel={() => {
+          setCorrectOpen(false);
+          setCorrectRow(null);
+          setCorrectNote("");
+        }}
+        onOk={async () => {
+          if (correctQty <= 0) {
+            message.warning("完成数量须大于 0");
+            return;
+          }
+          if (!correctNote.trim()) {
+            message.warning("修正请写明原因，便于审计");
+            return;
+          }
+          await doCorrect();
+        }}
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="修正后回到待确认，须再次确认才计入进度；全程写入操作历史。"
+        />
+        <Space direction="vertical" style={{ width: "100%" }} size={12}>
+          <div>
+            <Typography.Text style={{ display: "block", marginBottom: 6 }}>数量</Typography.Text>
+            <InputNumber
+              min={0.01}
+              style={{ width: "100%" }}
+              value={correctQty}
+              onChange={(v) => setCorrectQty(Number(v) || 0)}
+            />
+          </div>
+          <div>
+            <Typography.Text style={{ display: "block", marginBottom: 6 }}>
+              修正原因（必填）
+            </Typography.Text>
+            <Input.TextArea
+              rows={3}
+              maxLength={200}
+              showCount
+              value={correctNote}
+              onChange={(e) => setCorrectNote(e.target.value)}
+              placeholder="例如：点数有误，由 120 改为 118"
+            />
+          </div>
+        </Space>
+      </Modal>
+
+      <Modal
         title={
           finishAction === "apply"
             ? "手工登记本班成品"
@@ -1363,6 +2064,8 @@ export default function DailyReportPage() {
           setFinishOpen(false);
           setFinishRow(null);
           setFinishShiftFamilyId(undefined);
+          setFinishProductLocked(false);
+          setFinishBaseline(null);
         }}
         confirmLoading={finishing}
         okText={
@@ -1397,7 +2100,15 @@ export default function DailyReportPage() {
             message.warning("成品数量不能为负");
             return;
           }
-          await doFinishConfirm();
+          if (finishQualifiedQty < 0) {
+            message.warning("质检合格数量不能为负");
+            return;
+          }
+          if (finishQualifiedQty > finishQty) {
+            message.warning("质检合格数量不能大于成品数量");
+            return;
+          }
+          return submitFinishWithOverwriteGuard();
         }}
       >
         <Space direction="vertical" style={{ width: "100%" }} size={12}>
@@ -1408,26 +2119,39 @@ export default function DailyReportPage() {
                 <DatePicker
                   allowClear={false}
                   value={finishDate}
+                  disabled={finishProductLocked}
                   onChange={(d) => d && setFinishDate(d)}
                   style={{ width: "100%" }}
                 />
               </div>
               <div>
                 <Typography.Text style={{ display: "block", marginBottom: 6 }}>产品</Typography.Text>
-                <Select
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder={
-                    finishProductOptions.length
-                      ? "选择或搜索产品"
-                      : "暂无产品选项，请先维护基础信息"
-                  }
-                  style={{ width: "100%" }}
-                  value={finishProduct}
-                  onChange={setFinishProduct}
-                  options={finishProductOptions}
-                  notFoundContent="无匹配产品"
-                />
+                {finishProductLocked ? (
+                  <Typography.Text strong>{finishProduct || "—"}</Typography.Text>
+                ) : (
+                  <Select
+                    showSearch
+                    optionFilterProp="label"
+                    placeholder={
+                      finishProductOptions.length
+                        ? "选择或搜索产品"
+                        : "暂无产品选项，请先维护基础信息"
+                    }
+                    style={{ width: "100%" }}
+                    value={finishProduct}
+                    onChange={setFinishProduct}
+                    options={finishProductOptions}
+                    notFoundContent="无匹配产品"
+                  />
+                )}
+                {finishProductLocked ? (
+                  <Typography.Text
+                    type="secondary"
+                    style={{ display: "block", fontSize: 12, marginTop: 4 }}
+                  >
+                    已从列表行带入，不可改选产品，避免错行。
+                  </Typography.Text>
+                ) : null}
               </div>
               <div>
                 <Typography.Text style={{ display: "block", marginBottom: 6 }}>班次</Typography.Text>
@@ -1440,7 +2164,8 @@ export default function DailyReportPage() {
                 />
               </div>
               <Typography.Text type="secondary">
-                提交后写入申请人「{actorName}」与申请时间，状态为待确认；确认后才计入日合计。
+                提交后写入申请人「{actorName}」与申请时间；日合计按质检合格数量计入。
+                若该日该产品该班次已有记录，提交前会提示是否覆盖。
               </Typography.Text>
             </>
           ) : finishRow ? (
@@ -1457,15 +2182,20 @@ export default function DailyReportPage() {
                     "—"}
                 </Typography.Text>
               </Typography.Text>
+              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                产品已锁定为当前行，不可改选。
+              </Typography.Text>
               {finishAction === "modify" ? (
-                <Typography.Text type="secondary">修改只能改数量，不变更申请人/确认人。</Typography.Text>
+                <Typography.Text type="secondary">
+                  可改成品数与质检合格数；若覆盖已有数量，保存前会确认。
+                </Typography.Text>
               ) : (
                 <Typography.Text type="secondary">
                   本班报工参考 {Number(finishRow.suggested_qty) || 0}
                   {finishRow.submitted_by
                     ? ` · 申请人 ${finishRow.submitted_by}`
                     : ""}
-                  （确认后写入确认人「{actorName}」）
+                  ；质检合格默认等于成品数，可改小。
                 </Typography.Text>
               )}
             </>
@@ -1479,8 +2209,29 @@ export default function DailyReportPage() {
               step={0.5}
               style={{ width: "100%" }}
               value={finishQty}
-              onChange={(v) => setFinishQty(v == null ? 0 : Number(v))}
+              onChange={(v) => {
+                const next = v == null ? 0 : Number(v);
+                setFinishQty(next);
+                // 改成品数时合格数默认跟随
+                setFinishQualifiedQty(next);
+              }}
             />
+          </div>
+          <div>
+            <Typography.Text style={{ display: "block", marginBottom: 6 }}>
+              质检合格数量
+            </Typography.Text>
+            <InputNumber
+              min={0}
+              max={finishQty}
+              step={0.5}
+              style={{ width: "100%" }}
+              value={finishQualifiedQty}
+              onChange={(v) => setFinishQualifiedQty(v == null ? 0 : Number(v))}
+            />
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              默认等于成品数；有不合格时改小。日合计按此计入。
+            </Typography.Text>
           </div>
         </Space>
       </Modal>
@@ -1664,165 +2415,203 @@ export default function DailyReportPage() {
           ]}
         >
           {(fields, { add, remove }, { errors }) => (
-            <div style={{ overflowX: "auto" }}>
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "88px 1fr 1fr 1fr 72px 88px 88px 1fr 40px",
-                  gap: 8,
-                  marginBottom: 6,
-                  fontSize: 12,
-                  color: "#718096",
-                  minWidth: 920,
-                }}
-              >
-                <span>挂接</span>
-                <span>工单 / 产品</span>
-                <span>工序</span>
-                <span>设备</span>
-                <span>数量</span>
-                <span>开始</span>
-                <span>结束</span>
-                <span>备注</span>
-                <span />
-              </div>
-              {fields.map((field) => (
+            <div>
+              {fields.map((field, idx) => (
                 <div
                   key={field.key}
                   style={{
-                    display: "grid",
-                    gridTemplateColumns: "88px 1fr 1fr 1fr 72px 88px 88px 1fr 40px",
-                    gap: 8,
-                    marginBottom: 8,
-                    minWidth: 920,
-                    alignItems: "start",
+                    border: "1px solid #edf2f7",
+                    borderRadius: 8,
+                    padding: "10px 12px",
+                    marginBottom: 10,
+                    background: "#fafbfc",
                   }}
                 >
-                  <Form.Item
-                    {...field}
-                    name={[field.name, "link_type"]}
-                    rules={[{ required: true }]}
-                    style={{ marginBottom: 0 }}
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginBottom: 8,
+                    }}
                   >
-                    <Select
-                      options={[
-                        { value: "work_order", label: "工单" },
-                        { value: "product", label: "产品" },
-                      ]}
-                      onChange={() => {
-                        form.setFieldValue(["rows", field.name, "link_value"], undefined);
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      第 {idx + 1} 行
+                    </Typography.Text>
+                    <Tooltip title="删除本行">
+                      <Button
+                        type="text"
+                        size="small"
+                        danger
+                        aria-label="删除本行"
+                        icon={<DeleteOutlined />}
+                        disabled={fields.length <= 1}
+                        onClick={() => remove(field.name)}
+                      />
+                    </Tooltip>
+                  </div>
+                  {/* 上行：挂接对象（名称较长，给足宽度） */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "100px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr)",
+                      gap: 8,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "link_type"]}
+                      label="挂接"
+                      rules={[{ required: true }]}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Select
+                        options={linkTypeOptions}
+                        popupMatchSelectWidth={false}
+                        onChange={() => {
+                          form.setFieldValue(["rows", field.name, "link_value"], undefined);
+                        }}
+                      />
+                    </Form.Item>
+
+                    <Form.Item
+                      noStyle
+                      shouldUpdate={(prev, cur) => {
+                        const a = prev?.rows?.[field.name]?.link_type;
+                        const b = cur?.rows?.[field.name]?.link_type;
+                        return a !== b;
                       }}
-                    />
-                  </Form.Item>
+                    >
+                      {() => {
+                        const linkType =
+                          (form.getFieldValue(["rows", field.name, "link_type"]) as LinkType) ||
+                          "work_order";
+                        return (
+                          <Form.Item
+                            {...field}
+                            name={[field.name, "link_value"]}
+                            label={linkType === "product" ? "产品" : "工单"}
+                            rules={[
+                              {
+                                required: true,
+                                message: linkType === "product" ? "填产品" : "填工单",
+                              },
+                            ]}
+                            style={{ marginBottom: 0 }}
+                          >
+                            <AutoComplete
+                              allowClear
+                              placeholder={
+                                linkType === "product" ? "选择或手写产品" : "选择或手写工单"
+                              }
+                              options={linkType === "product" ? productOptions : workOrderOptions}
+                              popupMatchSelectWidth={false}
+                              filterOption={(input, option) =>
+                                String(option?.value ?? "")
+                                  .toLowerCase()
+                                  .includes(input.toLowerCase())
+                              }
+                            />
+                          </Form.Item>
+                        );
+                      }}
+                    </Form.Item>
 
-                  <Form.Item
-                    noStyle
-                    shouldUpdate={(prev, cur) => {
-                      const a = prev?.rows?.[field.name]?.link_type;
-                      const b = cur?.rows?.[field.name]?.link_type;
-                      return a !== b;
-                    }}
-                  >
-                    {() => {
-                      const linkType =
-                        (form.getFieldValue(["rows", field.name, "link_type"]) as LinkType) ||
-                        "work_order";
-                      return (
-                        <Form.Item
-                          {...field}
-                          name={[field.name, "link_value"]}
-                          rules={[
-                            {
-                              required: true,
-                              message: linkType === "product" ? "填产品" : "填工单",
-                            },
-                          ]}
-                          style={{ marginBottom: 0 }}
-                        >
-                          <AutoComplete
-                            allowClear
-                            placeholder={linkType === "product" ? "选或写产品" : "选或写工单"}
-                            options={linkType === "product" ? productOptions : workOrderOptions}
-                            filterOption={(input, option) =>
-                              String(option?.value ?? "")
-                                .toLowerCase()
-                                .includes(input.toLowerCase())
-                            }
-                          />
-                        </Form.Item>
-                      );
-                    }}
-                  </Form.Item>
-
-                  <Form.Item
-                    {...field}
-                    name={[field.name, "process_name"]}
-                    rules={[{ required: true, message: "填工序" }]}
-                    style={{ marginBottom: 0 }}
-                  >
-                    <AutoComplete
-                      allowClear
-                      placeholder="选模板或手写"
-                      options={processOptions}
-                      filterOption={(input, option) =>
-                        String(option?.value ?? "")
-                          .toLowerCase()
-                          .includes(input.toLowerCase())
-                      }
-                      onSelect={(value) => {
-                        const tpl = processOptions.find((t) => t.value === value);
-                        if (tpl) {
-                          form.setFieldValue(["rows", field.name, "template_id"], tpl.id);
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "process_name"]}
+                      label="工序"
+                      rules={[{ required: true, message: "填工序" }]}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <AutoComplete
+                        allowClear
+                        placeholder="选模板或手写"
+                        options={processOptions}
+                        popupMatchSelectWidth={false}
+                        filterOption={(input, option) =>
+                          String(option?.value ?? "")
+                            .toLowerCase()
+                            .includes(input.toLowerCase())
                         }
-                      }}
-                      onChange={(value) => {
-                        const tpl = processOptions.find((t) => t.value === value);
-                        form.setFieldValue(["rows", field.name, "template_id"], tpl?.id);
-                      }}
-                    />
-                  </Form.Item>
+                        onSelect={(value) => {
+                          const tpl = processOptions.find((t) => t.value === value);
+                          if (tpl) {
+                            form.setFieldValue(["rows", field.name, "template_id"], tpl.id);
+                          }
+                        }}
+                        onChange={(value) => {
+                          const tpl = processOptions.find((t) => t.value === value);
+                          form.setFieldValue(["rows", field.name, "template_id"], tpl?.id);
+                        }}
+                      />
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "equipment_value"]} style={{ marginBottom: 0 }}>
-                    <AutoComplete
-                      allowClear
-                      placeholder="选或写设备"
-                      options={equipmentOptions}
-                      filterOption={(input, option) =>
-                        String(option?.value ?? "")
-                          .toLowerCase()
-                          .includes(input.toLowerCase())
-                      }
-                    />
-                  </Form.Item>
-
-                  <Form.Item
-                    {...field}
-                    name={[field.name, "qty"]}
-                    rules={[{ required: true, message: "数量" }]}
-                    style={{ marginBottom: 0 }}
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "equipment_value"]}
+                      label="设备"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <AutoComplete
+                        allowClear
+                        placeholder="选或写设备"
+                        options={equipmentOptions}
+                        popupMatchSelectWidth={false}
+                        filterOption={(input, option) =>
+                          String(option?.value ?? "")
+                            .toLowerCase()
+                            .includes(input.toLowerCase())
+                        }
+                      />
+                    </Form.Item>
+                  </div>
+                  {/* 下行：短字段 */}
+                  <div
+                    style={{
+                      display: "grid",
+                      gridTemplateColumns: "100px 110px 110px minmax(0, 1fr)",
+                      gap: 8,
+                    }}
                   >
-                    <InputNumber min={0.01} style={{ width: "100%" }} />
-                  </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "qty"]}
+                      label="数量"
+                      rules={[{ required: true, message: "数量" }]}
+                      style={{ marginBottom: 0 }}
+                    >
+                      <InputNumber min={0.01} style={{ width: "100%" }} />
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "start_time"]} style={{ marginBottom: 0 }}>
-                    <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="开始" />
-                  </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "start_time"]}
+                      label="开始"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="开始" />
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "end_time"]} style={{ marginBottom: 0 }}>
-                    <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="结束" />
-                  </Form.Item>
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "end_time"]}
+                      label="结束"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <TimePicker format="HH:mm" style={{ width: "100%" }} placeholder="结束" />
+                    </Form.Item>
 
-                  <Form.Item {...field} name={[field.name, "note"]} style={{ marginBottom: 0 }}>
-                    <Input placeholder="可选" />
-                  </Form.Item>
-
-                  <Button
-                    type="text"
-                    danger
-                    icon={<DeleteOutlined />}
-                    disabled={fields.length <= 1}
-                    onClick={() => remove(field.name)}
-                  />
+                    <Form.Item
+                      {...field}
+                      name={[field.name, "note"]}
+                      label="备注"
+                      style={{ marginBottom: 0 }}
+                    >
+                      <Input placeholder="可选" />
+                    </Form.Item>
+                  </div>
                 </div>
               ))}
               <Button

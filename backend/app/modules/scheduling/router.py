@@ -131,6 +131,7 @@ class WorkOrderCreate(BaseModel):
     wo_kind: str = "normal"
     code: str | None = None
     order_code: str | None = None
+    owner_person_id: str | None = None
     template_ids: list[str] | None = None
     # 每道工序：模板 + 预计天数 + 每天人数
     op_specs: list[dict] | None = None
@@ -148,6 +149,7 @@ class WorkOrderUpdate(BaseModel):
     priority: str | None = None
     wo_kind: str | None = None
     status: str | None = None
+    owner_person_id: str | None = None
 
 
 class MoveTaskBody(BaseModel):
@@ -496,7 +498,7 @@ async def update_work_order(
     _user: CurrentUser = Depends(get_current_user),
     store: SchedulingStore = Depends(_store),
 ):
-    body = payload.model_dump(exclude_none=True)
+    body = payload.model_dump(exclude_unset=True)
     body["updated_by"] = _actor_name(_user)
     return ok(request, store.update_work_order(wo_id, body))
 

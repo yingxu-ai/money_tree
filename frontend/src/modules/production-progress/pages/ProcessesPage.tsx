@@ -1,5 +1,5 @@
-import { Button, Form, Input, Select, Space } from "antd";
-import { PlusOutlined } from "@ant-design/icons";
+import { Button, Form, Input, Select, Space, Tooltip } from "antd";
+import { DeleteOutlined, EditOutlined, PlusOutlined } from "@ant-design/icons";
 import { useMemo, useState } from "react";
 import {
   createProgressProcess,
@@ -146,26 +146,46 @@ export default function ProcessesPage({ embedded = false }: { embedded?: boolean
           },
           {
             title: "操作",
-            width: 140,
+            width: 96,
+            fixed: "right",
             render: (_: unknown, row) => (
-              <Space>
-                <Button
-                  type="link"
-                  size="small"
-                  onClick={() => {
-                    setEditing(row);
-                    form.setFieldsValue({
-                      code: row.code,
-                      name: row.name,
-                      status: row.status || "active",
-                      note: row.note || "",
-                    });
-                    setOpen(true);
-                  }}
-                >
-                  编辑
-                </Button>
-                <DeleteAction title="删除该工序？" onConfirm={() => doDelete(row.id)} />
+              <Space size={0} wrap={false}>
+                <Tooltip title="编辑">
+                  <Button
+                    type="link"
+                    size="small"
+                    aria-label="编辑"
+                    icon={<EditOutlined />}
+                    onClick={() => {
+                      setEditing(row);
+                      form.setFieldsValue({
+                        code: row.code,
+                        name: row.name,
+                        status: row.status || "active",
+                        note: row.note || "",
+                      });
+                      setOpen(true);
+                    }}
+                  />
+                </Tooltip>
+                <Tooltip title="删除">
+                  <span>
+                    <DeleteAction
+                      title="删除该工序？"
+                      successMessage={false}
+                      onConfirm={() => doDelete(row.id)}
+                      buttonProps={{
+                        type: "link",
+                        size: "small",
+                        danger: true,
+                        icon: <DeleteOutlined />,
+                        "aria-label": "删除",
+                      }}
+                    >
+                      {null}
+                    </DeleteAction>
+                  </span>
+                </Tooltip>
               </Space>
             ),
           },

@@ -22,7 +22,6 @@ import {
   EyeOutlined,
   PlusOutlined,
   StopOutlined,
-  UnorderedListOutlined,
 } from "@ant-design/icons";
 import type { Dayjs } from "dayjs";
 import dayjs from "dayjs";
@@ -32,6 +31,7 @@ import {
   createProgressProduct,
   createWorkOrder,
   deleteWorkOrder,
+  fetchMasterData,
   fetchProgressProducts,
   fetchWorkOrders,
   PRIORITY_COLOR,
@@ -111,6 +111,7 @@ export default function WorkOrdersPage() {
   const { data: productData, refresh: refreshProducts } = useRequest(fetchProgressProducts, {
     immediate: true,
   });
+  const { data: masterData } = useRequest(fetchMasterData, { immediate: true });
   const [open, setOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [editing, setEditing] = useState<WorkOrderItem | null>(null);
@@ -185,6 +186,16 @@ export default function WorkOrdersPage() {
       .map((value) => ({ value, label: value }));
   }, [customProducts, productData?.items, data?.items, data?.orders]);
 
+  const personOptions = useMemo(() => {
+    return (masterData?.persons ?? [])
+      .filter((p) => p.status !== "disabled")
+      .map((p) => ({
+        value: p.id,
+        label: p.code ? `${p.name}（${p.code}）` : p.name,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "zh"));
+  }, [masterData?.persons]);
+
   const addCustomProduct = async () => {
     const name = productDraft.trim();
     if (!name) {
@@ -251,6 +262,7 @@ export default function WorkOrdersPage() {
           (r.product || "").toLowerCase().includes(kw) ||
           (r.order_code || "").toLowerCase().includes(kw) ||
           (r.order_name || "").toLowerCase().includes(kw) ||
+          (r.owner_person_name || "").toLowerCase().includes(kw) ||
           (r.wo_kind_label || "").toLowerCase().includes(kw) ||
           qty.includes(kw)
         );
@@ -389,6 +401,7 @@ export default function WorkOrdersPage() {
         due_date: values.due_date.format("YYYY-MM-DD"),
         priority: values.priority || "normal",
         wo_kind: values.wo_kind || "normal",
+        owner_person_id: values.owner_person_id || null,
         op_specs: opSpecs,
         // 生产进度不再暴露「来源」；有订单号时仍记客户单，便于底层订单编号
         source_type: orderCode ? "customer" : "internal",
@@ -429,6 +442,7 @@ export default function WorkOrdersPage() {
       due_date: row.due_date ? dayjs(row.due_date.slice(0, 10)) : dayjs(),
       priority: row.priority || "normal",
       wo_kind: row.wo_kind || "normal",
+      owner_person_id: row.owner_person_id || undefined,
     });
     setEditOpen(true);
   };
@@ -440,6 +454,7 @@ export default function WorkOrdersPage() {
       due_date: Dayjs;
       priority?: string;
       wo_kind?: string;
+      owner_person_id?: string;
     }) => {
       if (!editing) throw new Error("未选择工单");
       return updateWorkOrder(editing.id, {
@@ -448,6 +463,7 @@ export default function WorkOrdersPage() {
         due_date: values.due_date.format("YYYY-MM-DD"),
         priority: values.priority || "normal",
         wo_kind: values.wo_kind || "normal",
+        owner_person_id: values.owner_person_id || "",
       });
     },
     {
@@ -537,6 +553,7 @@ export default function WorkOrdersPage() {
         loading={loading}
         dataSource={items}
         pagination
+        scroll={{ x: "max-content" }}
         title={() => (
           <Space wrap>
             <span style={{ fontWeight: 600 }}>工单列表</span>
@@ -569,90 +586,97 @@ export default function WorkOrdersPage() {
           </Space>
         )}
         columns={[
-          { title: "工单号", dataIndex: "code", width: 140 },
-          { title: "名称", dataIndex: "name" },
+          {
+            title: "工单号",
+            dataIndex: "code",
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
+          },
+          {
+            title: "名称",
+            dataIndex: "name",
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
+          },
           {
             title: "订单号",
             dataIndex: "order_code",
-            width: 130,
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             render: (v: string) => v || "—",
           },
           {
             title: "类型",
             dataIndex: "wo_kind",
-            width: 100,
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             render: (v: string, row: WorkOrderItem) => (
               <Tag color={WO_KIND_COLOR[v || "normal"] || "default"}>
                 {row.wo_kind_label || WO_KIND_LABEL[v || "normal"] || v || "正常生产"}
               </Tag>
             ),
           },
-          { title: "产品", dataIndex: "product" },
+          {
+            title: "产品",
+            dataIndex: "product",
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
+          },
+          {
+            title: "负责人",
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
+            render: (_: unknown, row: WorkOrderItem) => row.owner_person_name || "—",
+          },
           {
             title: "数量",
-            width: 90,
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             sorter: (a, b) =>
               Number(a.plan_qty ?? a.quantity ?? 0) - Number(b.plan_qty ?? b.quantity ?? 0),
             render: (_: unknown, row) => row.plan_qty ?? row.quantity ?? "—",
           },
-          { title: "工序数", dataIndex: "op_count", width: 80 },
+          {
+            title: "工序数",
+            dataIndex: "op_count",
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
+          },
           {
             title: "交期",
             dataIndex: "due_date",
-            width: 160,
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             sorter: (a, b) =>
               (a.due_date || "").slice(0, 10).localeCompare((b.due_date || "").slice(0, 10)),
             render: (v: string, row: WorkOrderItem) => {
               if (!v) return "—";
               const changed =
-                row.due_date_updated_at &&
+                !!row.due_date_updated_at &&
                 (row.due_date_initial || "") !== (row.due_date || "");
+              const dueText = v.slice(0, 10);
+              if (!changed) return dueText;
               return (
-                <span>
-                  {v.slice(0, 10)}
-                  {changed ? (
-                    <>
-                      <br />
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        改于 {formatDateTime(row.due_date_updated_at)}
-                        {row.due_date_updated_by ? ` · ${row.due_date_updated_by}` : ""}
-                      </Typography.Text>
-                    </>
-                  ) : null}
-                </span>
+                <Tooltip
+                  title={`原交期 ${row.due_date_initial || "—"} · ${formatDateTime(
+                    row.due_date_updated_at,
+                  )} 由 ${row.due_date_updated_by || "—"} 修改`}
+                >
+                  <span>
+                    {dueText}{" "}
+                    <Tag style={{ marginInlineEnd: 0 }}>已改</Tag>
+                  </span>
+                </Tooltip>
               );
             },
           },
           {
             title: "创建",
-            width: 160,
-            render: (_: unknown, row: WorkOrderItem) => (
-              <span>
-                {formatDateTime(row.created_at)}
-                <br />
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {row.created_by || "—"}
-                </Typography.Text>
-              </span>
-            ),
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
+            render: (_: unknown, row: WorkOrderItem) =>
+              `${formatDateTime(row.created_at)} · ${row.created_by || "—"}`,
           },
           {
             title: "修改",
-            width: 160,
-            render: (_: unknown, row: WorkOrderItem) => (
-              <span>
-                {formatDateTime(row.updated_at)}
-                <br />
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  {row.updated_by || "—"}
-                </Typography.Text>
-              </span>
-            ),
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
+            render: (_: unknown, row: WorkOrderItem) =>
+              `${formatDateTime(row.updated_at)} · ${row.updated_by || "—"}`,
           },
           {
             title: "优先级",
             dataIndex: "priority",
-            width: 100,
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             sorter: (a, b) =>
               (PRIORITY_RANK[a.priority || "normal"] ?? 0) -
               (PRIORITY_RANK[b.priority || "normal"] ?? 0),
@@ -663,7 +687,7 @@ export default function WorkOrdersPage() {
           {
             title: "状态",
             dataIndex: "status",
-            width: 90,
+            onCell: () => ({ style: { whiteSpace: "nowrap" } }),
             render: (v: string) => (
               <StatusTag value={v} labelMap={WO_STATUS_LABEL} colorMap={WO_STATUS_COLOR} />
             ),
@@ -675,14 +699,12 @@ export default function WorkOrdersPage() {
             fixed: "right",
             render: (_, row) => (
               <Space size={0} wrap={false}>
-                <Tooltip title={row.status === "pending" ? "拆分工序" : "查看"}>
+                <Tooltip title="详情">
                   <Button
                     type="link"
                     size="small"
-                    aria-label={row.status === "pending" ? "拆分工序" : "查看"}
-                    icon={
-                      row.status === "pending" ? <UnorderedListOutlined /> : <EyeOutlined />
-                    }
+                    aria-label="详情"
+                    icon={<EyeOutlined />}
                     onClick={() => setDetail(row)}
                   />
                 </Tooltip>
@@ -878,6 +900,21 @@ export default function WorkOrdersPage() {
                   { value: "high", label: "高优先级" },
                   { value: "rush", label: "紧急插队" },
                 ]}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item
+              name="owner_person_id"
+              label="负责人"
+              rules={[{ required: true, message: "请选择负责人" }]}
+            >
+              <Select
+                showSearch
+                allowClear
+                optionFilterProp="label"
+                options={personOptions}
+                placeholder="交期与异常默认找谁"
               />
             </Form.Item>
           </Col>
@@ -1083,7 +1120,7 @@ export default function WorkOrdersPage() {
         okText="保存"
       >
         <div style={{ marginBottom: 12, color: "#718096", fontSize: 12 }}>
-          可改名称、产品、交期、优先级与类型。修改交期会记录修改时间与修改人。
+          可改名称、产品、交期、优先级、类型与负责人。修改交期会记录修改时间与修改人。
         </div>
         <Form.Item name="wo_kind" label="工单类型" rules={[{ required: true }]}>
           <Select
@@ -1163,6 +1200,19 @@ export default function WorkOrdersPage() {
             ]}
           />
         </Form.Item>
+        <Form.Item
+          name="owner_person_id"
+          label="负责人"
+          rules={[{ required: true, message: "请选择负责人" }]}
+        >
+          <Select
+            showSearch
+            allowClear
+            optionFilterProp="label"
+            options={personOptions}
+            placeholder="交期与异常默认找谁"
+          />
+        </Form.Item>
       </FormModal>
 
       <Drawer
@@ -1195,6 +1245,7 @@ export default function WorkOrdersPage() {
             <div>工单号：{detail.code}</div>
             <div>订单号：{detail.order_code || "—"}</div>
             <div>产品：{detail.product || "—"}</div>
+            <div>负责人：{detail.owner_person_name || "—"}</div>
             <div>数量：{detail.plan_qty ?? detail.quantity ?? "—"}</div>
             <div>
               交期：{detail.due_date || "—"}

@@ -1,5 +1,19 @@
-import { AutoComplete, Button, DatePicker, Form, Input, InputNumber, Select, Space } from "antd";
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
+import {
+  AutoComplete,
+  Button,
+  DatePicker,
+  Descriptions,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Table,
+  Tooltip,
+  Typography,
+} from "antd";
+import { DeleteOutlined, EditOutlined, EyeOutlined, PlusOutlined } from "@ant-design/icons";
 import dayjs, { type Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
 import {
@@ -9,6 +23,10 @@ import {
   updateProgressProduct,
   type ProgressProductItem,
 } from "@/modules/production-progress/api/progress";
+import {
+  formatDurationMinutes,
+  productCycleMinutes,
+} from "@/modules/production-progress/formatDurationMinutes";
 import { DataTable, DeleteAction, FormModal, PageHeader, StatusTag } from "@/components/kit";
 import { useMutation } from "@/hooks/useMutation";
 import { useRequest } from "@/hooks/useRequest";
@@ -30,10 +48,16 @@ function formatDateTime(v?: string | null) {
   return v.length >= 16 ? `${v.slice(0, 10)} ${v.slice(11, 16)}` : v;
 }
 
+function cycleOf(row: ProgressProductItem) {
+  if (row.cycle_minutes != null) return row.cycle_minutes;
+  return productCycleMinutes(row.steps);
+}
+
 export default function ProductsPage({ embedded = false }: { embedded?: boolean }) {
   const { data, loading, refresh } = useRequest(fetchProgressProducts, { immediate: true });
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<ProgressProductItem | null>(null);
+  const [detail, setDetail] = useState<ProgressProductItem | null>(null);
   const [keyword, setKeyword] = useState("");
   const [form] = Form.useForm();
 
@@ -135,13 +159,15 @@ export default function ProductsPage({ embedded = false }: { embedded?: boolean 
 
   const toolbar = (
     <BaseInfoToolbar
-      description="配置产品工艺路线：每道工序填写数量、单位与单位所需时间。开工人选产品时可带出工序；列表「工艺路线」由下方工序行汇总。"
+      description="配置产品工艺路线：每道工序填写数量、单位与单位所需时间。列表展示单件标准工时；工艺路线见详情。"
       searchPlaceholder="搜索编码 / 名称 / 工序 / 创建人 / 修改人"
       keyword={keyword}
       onKeywordChange={setKeyword}
       extra={extra}
     />
   );
+
+  const detailCycle = detail ? cycleOf(detail) : null;
 
   return (
     <div>
@@ -155,7 +181,7 @@ export default function ProductsPage({ embedded = false }: { embedded?: boolean 
             extra={extra}
           />
           <BaseInfoToolbar
-            description="配置产品工艺路线：每道工序填写数量、单位与单位所需时间。开工人选产品时可带出工序；列表「工艺路线」由下方工序行汇总。"
+            description="配置产品工艺路线：每道工序填写数量、单位与单位所需时间。列表展示单件标准工时；工艺路线见详情。"
             searchPlaceholder="搜索编码 / 名称 / 工序 / 创建人 / 修改人"
             keyword={keyword}
             onKeywordChange={setKeyword}
@@ -171,14 +197,9 @@ export default function ProductsPage({ embedded = false }: { embedded?: boolean 
           { title: "编码", dataIndex: "code", width: 110 },
           { title: "名称", dataIndex: "name", width: 140 },
           {
-            title: "工艺路线",
-            render: (_: unknown, row) =>
-              (row.steps || [])
-                .map(
-                  (s) =>
-                    `${s.process_name || s.process_code || s.process_id}×${s.qty}${s.qty_unit || "件"}/${s.unit_minutes}分`,
-                )
-                .join(" → ") || "—",
+            title: "单件标准工时",
+            width: 140,
+            render: (_: unknown, row) => formatDurationMinutes(cycleOf(row)),
           },
           {
             title: "生效期",
@@ -216,18 +237,145 @@ export default function ProductsPage({ embedded = false }: { embedded?: boolean 
           },
           {
             title: "操作",
-            width: 140,
+            width: 120,
+            fixed: "right",
             render: (_: unknown, row) => (
-              <Space>
-                <Button type="link" size="small" onClick={() => openEdit(row)}>
-                  编辑
-                </Button>
-                <DeleteAction title="删除该产品？" onConfirm={() => doDelete(row.id)} />
+              <Space size={0} wrap={false}>
+                <Tooltip title="详情">
+                  <Button
+                    type="link"
+                    size="small"
+                    aria-label="详情"
+                    icon={<EyeOutlined />}
+                    onClick={() => setDetail(row)}
+                  />
+                </Tooltip>
+                <Tooltip title="编辑">
+                  <Button
+                    type="link"
+                    size="small"
+                    aria-label="编辑"
+                    icon={<EditOutlined />}
+                    onClick={() => openEdit(row)}
+                  />
+                </Tooltip>
+                <Tooltip title="删除">
+                  <span>
+                    <DeleteAction
+                      title="删除该产品？"
+                      successMessage={false}
+                      onConfirm={() => doDelete(row.id)}
+                      buttonProps={{
+                        type: "link",
+                        size: "small",
+                        danger: true,
+                        icon: <DeleteOutlined />,
+                        "aria-label": "删除",
+                      }}
+                    >
+                      {null}
+                    </DeleteAction>
+                  </span>
+                </Tooltip>
               </Space>
             ),
           },
         ]}
       />
+
+      <Drawer
+        title={detail ? `产品详情 · ${detail.code} · ${detail.name}` : "产品详情"}
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        width={640}
+      >
+        {detail ? (
+          <Space direction="vertical" style={{ width: "100%" }} size={16}>
+            <Descriptions column={1} size="small" bordered>
+              <Descriptions.Item label="编码">{detail.code}</Descriptions.Item>
+              <Descriptions.Item label="名称">{detail.name}</Descriptions.Item>
+              <Descriptions.Item label="生效期">
+                {detail.effective_from || "—"} ~ {detail.effective_to || "长期"}
+              </Descriptions.Item>
+              <Descriptions.Item label="状态">
+                <StatusTag
+                  value={detail.status || "active"}
+                  labelMap={STATUS_LABEL}
+                  colorMap={STATUS_COLOR}
+                />
+              </Descriptions.Item>
+              <Descriptions.Item label="单件标准工时">
+                {formatDurationMinutes(detailCycle)}
+                {detailCycle != null ? (
+                  <Typography.Text type="secondary" style={{ marginLeft: 8 }}>
+                    （{detailCycle} 分钟）
+                  </Typography.Text>
+                ) : null}
+              </Descriptions.Item>
+            </Descriptions>
+
+            <div>
+              <Typography.Text strong>工艺路线</Typography.Text>
+              <Table
+                style={{ marginTop: 8 }}
+                size="small"
+                pagination={false}
+                rowKey={(_, i) => String(i)}
+                locale={{ emptyText: "暂无工艺工序" }}
+                dataSource={detail.steps || []}
+                columns={[
+                  {
+                    title: "#",
+                    width: 48,
+                    render: (_: unknown, __: unknown, idx: number) => idx + 1,
+                  },
+                  {
+                    title: "工序",
+                    render: (_: unknown, s) =>
+                      s.process_name || s.process_code || s.process_id || "—",
+                  },
+                  {
+                    title: "数量",
+                    dataIndex: "qty",
+                    width: 80,
+                  },
+                  {
+                    title: "单位",
+                    dataIndex: "qty_unit",
+                    width: 72,
+                    render: (v: string) => v || "件",
+                  },
+                  {
+                    title: "单位所需时间",
+                    dataIndex: "unit_minutes",
+                    width: 120,
+                    render: (v: number) => `${v ?? 0} 分钟`,
+                  },
+                  {
+                    title: "小计",
+                    width: 120,
+                    render: (_: unknown, s) =>
+                      formatDurationMinutes(Number(s.qty || 0) * Number(s.unit_minutes || 0)),
+                  },
+                ]}
+                summary={() => (
+                  <Table.Summary.Row>
+                    <Table.Summary.Cell index={0} colSpan={5}>
+                      <Typography.Text strong>单件标准工时合计</Typography.Text>
+                    </Table.Summary.Cell>
+                    <Table.Summary.Cell index={5}>
+                      <Typography.Text strong>
+                        {formatDurationMinutes(detailCycle)}
+                      </Typography.Text>
+                    </Table.Summary.Cell>
+                  </Table.Summary.Row>
+                )}
+              />
+            </div>
+          </Space>
+        ) : null}
+      </Drawer>
+
       <FormModal
         title={editing ? "编辑产品工艺" : "新增产品工艺"}
         open={open}
@@ -298,14 +446,7 @@ export default function ProductsPage({ embedded = false }: { embedded?: boolean 
                   </colgroup>
                   <thead>
                     <tr style={{ background: "#f7fafc" }}>
-                      {[
-                        "#",
-                        "工序",
-                        "数量",
-                        "单位",
-                        "单位所需时间",
-                        "",
-                      ].map((h) => (
+                      {["#", "工序", "数量", "单位", "单位所需时间", ""].map((h) => (
                         <th
                           key={h || "del"}
                           style={{

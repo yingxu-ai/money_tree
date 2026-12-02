@@ -337,6 +337,8 @@ export interface WorkOrderItem {
   priority: Priority;
   wo_kind?: string;
   wo_kind_label?: string;
+  owner_person_id?: string | null;
+  owner_person_name?: string | null;
   status: WorkOrderStatus;
   created_at?: string | null;
   created_by?: string | null;
@@ -1089,6 +1091,7 @@ export function createWorkOrder(payload: {
   wo_kind?: string;
   code?: string;
   order_code?: string;
+  owner_person_id?: string | null;
   template_ids?: string[];
   op_specs?: Array<{
     template_id: string;
@@ -1112,6 +1115,7 @@ export function updateWorkOrder(
     priority?: string;
     wo_kind?: string;
     status?: string;
+    owner_person_id?: string | null;
   },
 ) {
   return putData<WorkOrderItem>(`/scheduling/work-orders/${id}`, payload);

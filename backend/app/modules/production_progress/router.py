@@ -159,6 +159,8 @@ class WorkOrderCreate(BaseModel):
     # 本单数量（件/套/批），用于进度与工艺预计工时
     quantity: float | None = 1
     plan_qty: float | None = None
+    # 工单负责人（花名册人员 id）；交期/异常默认找谁
+    owner_person_id: str | None = None
     template_ids: list[str] | None = None
     # 每道工序：模板 + 预计天数 + 每天人数
     op_specs: list[dict] | None = None
@@ -178,6 +180,8 @@ class WorkOrderUpdate(BaseModel):
     status: str | None = None
     quantity: float | None = None
     plan_qty: float | None = None
+    # 传空字符串可清空负责人
+    owner_person_id: str | None = None
 
 
 class MoveTaskBody(BaseModel):
@@ -569,7 +573,8 @@ async def update_work_order(
     _user: CurrentUser = Depends(get_current_user),
     store: SchedulingStore = Depends(_store),
 ):
-    body = payload.model_dump(exclude_none=True)
+    # exclude_unset：未传字段不改；显式传空串可清空负责人
+    body = payload.model_dump(exclude_unset=True)
     body["updated_by"] = _actor_name(_user)
     return ok(request, store.update_work_order(wo_id, body))
 
@@ -853,6 +858,30 @@ class ShopFloorReviewBatchBody(BaseModel):
     note: str | None = None
 
 
+class ShopFloorResubmitBody(BaseModel):
+    """已驳回后重报：可改数量/工序/备注等。"""
+    qty: float | None = None
+    process_name: str | None = None
+    hours: float | None = None
+    start_time: str | None = None
+    end_time: str | None = None
+    equipment_id: str | None = None
+    equipment_name: str | None = None
+    note: str | None = None
+    resubmit_note: str | None = None
+    submitted_by: str | None = None
+
+
+class ShopFloorCorrectBody(BaseModel):
+    """已确认修正：须写原因，回到待确认。"""
+    qty: float | None = None
+    hours: float | None = None
+    process_name: str | None = None
+    note: str  # 修正原因（必填）
+    submitted_by: str | None = None
+    reviewed_by: str | None = None
+
+
 class ShopFloorSettingsBody(BaseModel):
     off_shift_grace_minutes: int | None = None
     history_backfill_days: int | None = None
@@ -862,6 +891,9 @@ class ShopFloorFinishedBody(BaseModel):
     work_date: str
     product: str
     confirmed_qty: float | None = None
+    """本班成品数。"""
+    qualified_qty: float | None = None
+    """质检合格数量；未传则默认等于成品数。"""
     suggested_qty: float | None = None
     confirmed_by: str | None = None
     submitted_by: str | None = None
@@ -935,6 +967,40 @@ async def mp_factory_wxacode(
     page = (settings.wechat_mp_factory_page or "").strip().lstrip("/")
     png = await create_factory_wxacode_png(scene=code, page=page)
     return Response(content=png, media_type="image/png")
+
+
+@router.get("/mp/today")
+async def mp_today(
+    request: Request,
+    as_of: str | None = Query(None, description="归属日 YYYY-MM-DD"),
+    near_days: int = Query(3, ge=0, le=14),
+    silent_hours: float = Query(8, ge=1, le=72),
+    _user=Depends(require_permission("production_progress:view")),
+    store: SchedulingStore = Depends(_store),
+    catalog: CatalogStore = Depends(_catalog),
+):
+    """小程序「今日」红点：待办 + 交期风险短列表 + 脉搏（非完整驾驶舱）。"""
+    cycle: dict[str, float] = {}
+    for p in (catalog.list_products().get("items") or []):
+        name = (p.get("name") or "").strip()
+        mins = p.get("cycle_minutes")
+        if name and mins not in (None, ""):
+            cycle[name] = float(mins)
+            code = (p.get("code") or "").strip()
+            if code:
+                cycle[code] = float(mins)
+    return ok(
+        request,
+        store.shop_floor_mp_today(
+            as_of=as_of,
+            near_days=near_days,
+            silent_hours=silent_hours,
+            process_std_minutes=catalog.process_std_minutes_by_name(),
+            product_cycle_minutes=cycle,
+            last_process_by_product=catalog.last_process_by_product_name(),
+            product_hints=catalog.product_finish_hints(),
+        ),
+    )
 
 
 @router.post("/mp/identify")
@@ -1085,6 +1151,120 @@ async def production_progress_cockpit(
             near_days=near_days,
             view=view,
             silent_hours=silent_hours,
+        ),
+    )
+
+
+@router.get("/exec-cockpit")
+async def production_progress_exec_cockpit(
+    request: Request,
+    as_of: str | None = Query(None, description="归属日 YYYY-MM-DD"),
+    granularity: str = Query("day", description="day|week|month"),
+    near_days: int = Query(3, ge=0, le=14),
+    silent_hours: float = Query(8, ge=1, le=72),
+    _user=Depends(require_permission("production_progress:view")),
+    store: SchedulingStore = Depends(_store),
+    catalog: CatalogStore = Depends(_catalog),
+):
+    """经营驾驶舱：全厂统一经营结果（不按模式拆首页）。"""
+    cycle: dict[str, float] = {}
+    for p in (catalog.list_products().get("items") or []):
+        name = (p.get("name") or "").strip()
+        mins = p.get("cycle_minutes")
+        if name and mins not in (None, ""):
+            cycle[name] = float(mins)
+            code = (p.get("code") or "").strip()
+            if code:
+                cycle[code] = float(mins)
+    return ok(
+        request,
+        store.shop_floor_exec_cockpit(
+            as_of=as_of,
+            granularity=granularity,
+            near_days=near_days,
+            silent_hours=silent_hours,
+            process_std_minutes=catalog.process_std_minutes_by_name(),
+            product_cycle_minutes=cycle,
+        ),
+    )
+
+
+@router.get("/manage-cockpit")
+async def production_progress_manage_cockpit(
+    request: Request,
+    as_of: str | None = Query(None, description="归属日 YYYY-MM-DD"),
+    near_days: int = Query(3, ge=0, le=14),
+    silent_hours: float = Query(8, ge=1, le=72),
+    _user=Depends(require_permission("production_progress:view")),
+    store: SchedulingStore = Depends(_store),
+    catalog: CatalogStore = Depends(_catalog),
+):
+    """生产管理驾驶舱：今日运行、分产品、订单双进度、过程双模式。"""
+    cycle: dict[str, float] = {}
+    for p in (catalog.list_products().get("items") or []):
+        name = (p.get("name") or "").strip()
+        mins = p.get("cycle_minutes")
+        if name and mins not in (None, ""):
+            cycle[name] = float(mins)
+            code = (p.get("code") or "").strip()
+            if code:
+                cycle[code] = float(mins)
+    return ok(
+        request,
+        store.shop_floor_manage_cockpit(
+            as_of=as_of,
+            near_days=near_days,
+            silent_hours=silent_hours,
+            process_std_minutes=catalog.process_std_minutes_by_name(),
+            product_cycle_minutes=cycle,
+        ),
+    )
+
+
+@router.get("/manage-cockpit/lines/{line_id}")
+async def production_progress_manage_line(
+    line_id: str,
+    request: Request,
+    as_of: str | None = Query(None),
+    _user=Depends(require_permission("production_progress:view")),
+    store: SchedulingStore = Depends(_store),
+):
+    """产线/班组人机详情。"""
+    return ok(request, store.shop_floor_manage_line_detail(line_id, as_of=as_of))
+
+
+@router.get("/exec-cockpit/orders")
+async def production_progress_exec_orders(
+    request: Request,
+    product_id: str | None = Query(None),
+    production_mode: str | None = Query(None, description="discrete|line"),
+    risk_only: bool = Query(False),
+    near_days: int = Query(3, ge=0, le=14),
+    silent_hours: float = Query(8, ge=1, le=72),
+    _user=Depends(require_permission("production_progress:view")),
+    store: SchedulingStore = Depends(_store),
+    catalog: CatalogStore = Depends(_catalog),
+):
+    """经营驾驶舱钻取：某产品/模式下的订单列表。"""
+    cycle: dict[str, float] = {}
+    for p in (catalog.list_products().get("items") or []):
+        name = (p.get("name") or "").strip()
+        mins = p.get("cycle_minutes")
+        if name and mins not in (None, ""):
+            cycle[name] = float(mins)
+            code = (p.get("code") or "").strip()
+            if code:
+                cycle[code] = float(mins)
+    return ok(
+        request,
+        store.shop_floor_exec_orders(
+            product_id=product_id,
+            production_mode=production_mode,
+            risk_only=risk_only,
+            near_days=near_days,
+            silent_hours=silent_hours,
+            process_std_minutes=catalog.process_std_minutes_by_name(),
+            product_cycle_minutes=cycle,
         ),
     )
 
@@ -1243,6 +1423,43 @@ async def review_shop_floor_report(
             note=payload.note,
         ),
     )
+
+
+@router.post("/shop-floor-reports/{report_id}/resubmit")
+async def resubmit_shop_floor_report(
+    report_id: str,
+    payload: ShopFloorResubmitBody,
+    request: Request,
+    current: CurrentUser = Depends(require_permission("production_progress:report")),
+    store: SchedulingStore = Depends(_store),
+):
+    """已驳回报工改正后重报（回待确认，写历史）。"""
+    data = payload.model_dump(exclude_none=True)
+    require_person = None
+    if current.is_mp_worker:
+        data["submitted_by"] = data.get("submitted_by") or current.user.display_name
+        require_person = current.person_id
+    return ok(
+        request,
+        store.resubmit_shop_floor_report(
+            report_id, data, require_person_id=require_person
+        ),
+    )
+
+
+@router.post("/shop-floor-reports/{report_id}/correct")
+async def correct_shop_floor_report(
+    report_id: str,
+    payload: ShopFloorCorrectBody,
+    request: Request,
+    current: CurrentUser = Depends(require_permission("production_progress:review")),
+    store: SchedulingStore = Depends(_store),
+):
+    """已确认报工修正（须原因，回待确认，写历史）。"""
+    data = payload.model_dump(exclude_none=True)
+    if not data.get("submitted_by") and not data.get("reviewed_by"):
+        data["reviewed_by"] = current.user.display_name
+    return ok(request, store.correct_shop_floor_report(report_id, data))
 
 
 @router.delete("/shop-floor-reports/{report_id}")

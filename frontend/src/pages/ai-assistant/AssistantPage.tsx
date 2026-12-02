@@ -13,6 +13,7 @@ import {
 import { useState } from "react";
 import { aiQuery } from "@/api/system";
 import { AuthButton } from "@/components/kit";
+import { notifyError } from "@/components/kit/feedback";
 import { perm } from "@/auth/types";
 import { pageAuth } from "@/pages/ai-assistant/AssistantPage.auth";
 
@@ -61,7 +62,7 @@ export default function AssistantPage() {
         message.success("分析完成");
       }
     } catch (err) {
-      message.error(err instanceof Error ? err.message : "请求失败");
+      notifyError(err, "请求失败");
     } finally {
       setLoading(false);
     }

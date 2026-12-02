@@ -1,6 +1,8 @@
 import { Empty, Table, type TablePaginationConfig, type TableProps } from "antd";
 import { DEFAULT_TABLE_PAGINATION } from "@/hooks/usePagination";
 
+export { DEFAULT_TABLE_PAGINATION };
+
 export type DataTableProps<T extends object> = TableProps<T> & {
   /** 空态文案 */
   emptyText?: string;

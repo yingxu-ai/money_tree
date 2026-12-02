@@ -132,14 +132,15 @@ MENUS = [
     (63, 60, "排产甘特", "/scheduling/gantt", "scheduling/Gantt", "MENU", 3, "FundOutlined", None),
     (64, 60, "工序报工", "/scheduling/report", "scheduling/Report", "MENU", 4, "ThunderboltOutlined", None),
     (65, 60, "生产日报", "/scheduling/daily", "scheduling/DailyReport", "MENU", 5, "FormOutlined", None),
-    # 生产进度（全局看板 → 报工/分析 → 基础信息）
+    # 生产进度（驾驶舱 → 报工/分析 → 基础信息）
+    # 91 全局看板、92 多维分析：暂不展示，见 RETIRED_MENU_IDS
     (80, None, "生产进度", None, None, "CATALOG", 7, "LineChartOutlined", None),
-    (91, 80, "全局看板", "/production-progress/cockpit", "production-progress/Cockpit", "MENU", 0, "DashboardOutlined", None),
-    (81, 80, "基础信息", "/production-progress/master", "production-progress/BaseInfo", "MENU", 1, "TeamOutlined", None),
-    (88, 80, "工单管理", "/production-progress/orders", "production-progress/WorkOrders", "MENU", 2, "UnorderedListOutlined", None),
-    (89, 80, "每日报工", "/production-progress/daily", "production-progress/DailyReport", "MENU", 3, "FormOutlined", None),
-    (90, 80, "进度分析", "/production-progress/analysis", "production-progress/ProgressAnalysis", "MENU", 4, "FundOutlined", None),
-    (92, 80, "多维分析", "/progress-analytics", "progress-analytics/Workbench", "MENU", 5, "ApartmentOutlined", None),
+    (93, 80, "经营驾驶舱", "/production-progress/exec", "production-progress/ExecCockpit", "MENU", 1, "FundProjectionScreenOutlined", None),
+    (94, 80, "生产驾驶舱", "/production-progress/manage", "production-progress/ManageCockpit", "MENU", 2, "ControlOutlined", None),
+    (81, 80, "基础信息", "/production-progress/master", "production-progress/BaseInfo", "MENU", 3, "TeamOutlined", None),
+    (88, 80, "工单管理", "/production-progress/orders", "production-progress/WorkOrders", "MENU", 4, "UnorderedListOutlined", None),
+    (89, 80, "每日报工", "/production-progress/daily", "production-progress/DailyReport", "MENU", 5, "FormOutlined", None),
+    (90, 80, "进度分析", "/production-progress/analysis", "production-progress/ProgressAnalysis", "MENU", 6, "FundOutlined", None),
     # 工具箱（前端测算工具 + 运维工具箱/容量测算）
     (70, None, "工具箱", None, None, "CATALOG", 8, "ToolOutlined", None),
     (71, 70, "电石质检 ROI", "/tools/calcium-roi", "tools/calcium-roi/CalciumRoi", "MENU", 1, "CalculatorOutlined", None),
@@ -187,6 +188,8 @@ RETIRED_MENU_IDS = [
     85,
     86,
     87,  # 生产进度曾拆开的基础信息子菜单 → 已合并为「基础信息」
+    91,  # 全局看板：暂隐
+    92,  # 多维分析：暂隐
 ]
 
 
@@ -221,6 +224,9 @@ DICT_TYPES = [
     # (code, name, description)
     ("user_status", "用户状态", "用户启用/禁用状态"),
     ("common_status", "通用状态", "通用启用/禁用"),
+    ("shop_floor_report_status", "报工确认状态", "工序报工/成品确认：待确认、已确认、已驳回"),
+    ("shop_floor_audit_action", "报工审计动作", "报工与成品每一步操作留痕文案"),
+    ("shop_floor_link_type", "报工挂接类型", "报工挂工单或产品"),
 ]
 
 DICT_ITEMS = [
@@ -229,6 +235,19 @@ DICT_ITEMS = [
     ("user_status", "禁用", "disabled", 2),
     ("common_status", "启用", "active", 1),
     ("common_status", "禁用", "disabled", 2),
+    ("shop_floor_report_status", "待确认", "pending", 1),
+    ("shop_floor_report_status", "已确认", "confirmed", 2),
+    ("shop_floor_report_status", "已驳回", "rejected", 3),
+    ("shop_floor_audit_action", "提交", "submit", 1),
+    ("shop_floor_audit_action", "确认", "confirm", 2),
+    ("shop_floor_audit_action", "驳回", "reject", 3),
+    ("shop_floor_audit_action", "驳回后重报", "resubmit", 4),
+    ("shop_floor_audit_action", "修正", "correct", 5),
+    ("shop_floor_audit_action", "手工登记", "apply", 6),
+    ("shop_floor_audit_action", "修改数量", "modify", 7),
+    ("shop_floor_audit_action", "删除", "delete", 8),
+    ("shop_floor_link_type", "工单", "work_order", 1),
+    ("shop_floor_link_type", "产品", "product", 2),
 ]
 
 
@@ -493,6 +512,56 @@ async def _ensure_role_links(
             session.add(SysRolePermission(role_id=role.id, permission_id=perm.id))
 
 
+async def _ensure_user_only_roles(session, user_id: int, role_ids: set[int]) -> None:
+    """把用户角色收敛为指定集合（演示账号避免串权）。"""
+    existing = (
+        await session.execute(select(SysUserRole).where(SysUserRole.user_id == user_id))
+    ).scalars().all()
+    keep = set(role_ids)
+    for ur in existing:
+        if ur.role_id not in keep:
+            await session.delete(ur)
+    for rid in keep:
+        linked = (
+            await session.execute(
+                select(SysUserRole).where(SysUserRole.user_id == user_id, SysUserRole.role_id == rid)
+            )
+        ).scalar_one_or_none()
+        if linked is None:
+            session.add(SysUserRole(user_id=user_id, role_id=rid))
+
+
+async def _upsert_demo_user(
+    session,
+    *,
+    username: str,
+    password: str,
+    display_name: str,
+    tenant_id: int,
+    dept_id: int | None,
+) -> SysUser:
+    user = (await session.execute(select(SysUser).where(SysUser.username == username))).scalar_one_or_none()
+    if user is None:
+        user = SysUser(
+            username=username,
+            password_hash=hash_password(password),
+            display_name=display_name,
+            status="active",
+            tenant_id=tenant_id,
+            dept_id=dept_id,
+        )
+        session.add(user)
+        await session.flush()
+    else:
+        user.password_hash = hash_password(password)
+        user.display_name = display_name
+        user.tenant_id = tenant_id
+        user.dept_id = dept_id
+        user.is_deleted = False
+        user.status = "active"
+    return user
+
+
 async def _sync_org_scope_demo(session) -> None:
     """G1 演示：生产部经理（ORG）+ 一车间账号，便于验证数据范围。"""
     plant_role = (
@@ -503,59 +572,120 @@ async def _sync_org_scope_demo(session) -> None:
         session.add(plant_role)
         await session.flush()
     else:
+        plant_role.name = "生产部经理"
         plant_role.data_scope = "ORG"
         plant_role.is_deleted = False
 
+    # 生产主管：看驾驶舱/今日 + 可审（调度）
+    plant_pp = {
+        "user:view",
+        "dept:view",
+        "dashboard:view",
+        "production_progress:view",
+        "production_progress:review",
+    }
     await _ensure_role_links(
         session,
         plant_role,
-        menu_ids={1, 2, 10},
-        perm_codes={"user:view", "dept:view", "dashboard:view"},
+        menu_ids={1, 2, 10, 80, 93, 94, 89, 90},
+        perm_codes=plant_pp,
+    )
+    await _ensure_role_api_from_perm_codes(session, plant_role.id, plant_pp)
+
+    plant = await _upsert_demo_user(
+        session,
+        username="plant",
+        password="plant123",
+        display_name="生产主管",
+        tenant_id=1,
+        dept_id=2,
+    )
+    await _ensure_user_only_roles(session, plant.id, {plant_role.id})
+
+    line1 = await _upsert_demo_user(
+        session,
+        username="line1",
+        password="line123",
+        display_name="一车间作业员账号",
+        tenant_id=1,
+        dept_id=4,
     )
 
-    plant = (await session.execute(select(SysUser).where(SysUser.username == "plant"))).scalar_one_or_none()
-    if plant is None:
-        plant = SysUser(
-            username="plant",
-            password_hash=hash_password("plant123"),
-            display_name="生产部经理",
-            status="active",
-            tenant_id=1,
-            dept_id=2,
-        )
-        session.add(plant)
-        await session.flush()
-    else:
-        plant.tenant_id = 1
-        plant.dept_id = 2
-        plant.is_deleted = False
-        plant.status = "active"
+    # —— 工视手机端多角色演示账号 ——
+    await _sync_gongshi_role_users(session, line1_user=line1)
 
-    linked = (
-        await session.execute(
-            select(SysUserRole).where(SysUserRole.user_id == plant.id, SysUserRole.role_id == plant_role.id)
-        )
-    ).scalar_one_or_none()
-    if linked is None:
-        session.add(SysUserRole(user_id=plant.id, role_id=plant_role.id))
 
-    line1 = (await session.execute(select(SysUser).where(SysUser.username == "line1"))).scalar_one_or_none()
-    if line1 is None:
-        session.add(
-            SysUser(
-                username="line1",
-                password_hash=hash_password("line123"),
-                display_name="一车间员",
-                status="active",
-                tenant_id=1,
-                dept_id=4,
-            )
-        )
-    else:
-        line1.tenant_id = 1
-        line1.dept_id = 4
-        line1.is_deleted = False
-        line1.status = "active"
+async def _sync_gongshi_role_users(session, *, line1_user: SysUser) -> None:
+    """工视：员工(小程序工号) / 班组长 / 车间主任 / 厂长 演示账号。"""
+    # 菜单：生产进度目录 + 报工/双舱（只读角色也能进今日相关页）
+    gs_menus_view = {80, 89, 93, 94, 90}
+    gs_menus_ops = {80, 89, 93, 94}
+
+    async def _role(code: str, name: str, scope: str = "ORG") -> SysRole:
+        role = (
+            await session.execute(select(SysRole).where(SysRole.code == code, SysRole.is_deleted.is_(False)))
+        ).scalar_one_or_none()
+        if role is None:
+            role = SysRole(name=name, code=code, data_scope=scope)
+            session.add(role)
+            await session.flush()
+        else:
+            role.name = name
+            role.data_scope = scope
+            role.is_deleted = False
+        return role
+
+    leader_role = await _role("gs_leader", "班组长")
+    director_role = await _role("gs_director", "车间主任")
+    boss_role = await _role("gs_boss", "厂长")
+
+    leader_perms = {"production_progress:view", "production_progress:report"}
+    director_perms = {
+        "production_progress:view",
+        "production_progress:report",
+        "production_progress:review",
+    }
+    boss_perms = {"production_progress:view"}
+
+    await _ensure_role_links(session, leader_role, menu_ids=gs_menus_ops, perm_codes=leader_perms)
+    await _ensure_role_api_from_perm_codes(session, leader_role.id, leader_perms)
+    await _ensure_role_links(session, director_role, menu_ids=gs_menus_ops, perm_codes=director_perms)
+    await _ensure_role_api_from_perm_codes(session, director_role.id, director_perms)
+    await _ensure_role_links(session, boss_role, menu_ids=gs_menus_view, perm_codes=boss_perms)
+    await _ensure_role_api_from_perm_codes(session, boss_role.id, boss_perms)
+
+    leader = await _upsert_demo_user(
+        session,
+        username="leader",
+        password="leader123",
+        display_name="班组长",
+        tenant_id=1,
+        dept_id=4,
+    )
+    await _ensure_user_only_roles(session, leader.id, {leader_role.id})
+
+    director = await _upsert_demo_user(
+        session,
+        username="director",
+        password="director123",
+        display_name="车间主任",
+        tenant_id=1,
+        dept_id=4,
+    )
+    await _ensure_user_only_roles(session, director.id, {director_role.id})
+
+    boss = await _upsert_demo_user(
+        session,
+        username="boss",
+        password="boss123",
+        display_name="厂长",
+        tenant_id=1,
+        dept_id=2,
+    )
+    await _ensure_user_only_roles(session, boss.id, {boss_role.id})
+
+    # line1：仅报工（与班组长同权，便于旧文档兼容）
+    await _ensure_user_only_roles(session, line1_user.id, {leader_role.id})
 
 
 async def _sync_menus_and_permissions(session) -> None:
@@ -868,9 +998,11 @@ async def seed() -> None:
                 admin.dept_id = None
             await session.commit()
             print(
-                "种子数据已存在，已同步品牌/菜单/pageAuth/部门/租户。"
+                "种子数据已存在，已同步品牌/菜单/pageAuth/部门/租户/工视角色。"
                 f" 平台管理员 {settings.default_admin_username}（全局，请在顶栏选择代管租户）；"
-                " 客户A tenant_a / tenant_a123（租户2，仅排产）"
+                " 客户A tenant_a / tenant_a123（租户2，仅排产）；"
+                " 工视：工人=厂码+王超/EMP-001；leader/leader123；director/director123；"
+                "boss/boss123；plant/plant123（生产主管）"
             )
             return
 
@@ -1001,7 +1133,8 @@ async def seed() -> None:
         await session.commit()
         print(
             f"种子数据初始化完成。平台管理员: {settings.default_admin_username} / {settings.default_admin_password}；"
-            "客户A: tenant_a / tenant_a123（租户管理员，仅排产）"
+            "客户A: tenant_a / tenant_a123（租户管理员，仅排产）；"
+            "工视: 工人=厂码+王超/EMP-001；leader/leader123；director/director123；boss/boss123；plant/plant123"
         )
 
 if __name__ == "__main__":

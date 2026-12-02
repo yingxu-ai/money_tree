@@ -213,6 +213,22 @@ API_META_OVERLAYS: dict[tuple[str, str], dict[str, str]] = {
         "name": "生产进度全局看板",
         "permission_code": "production_progress:view",
     },
+    ("GET", "/production-progress/exec-cockpit"): {
+        "name": "经营驾驶舱概览",
+        "permission_code": "production_progress:view",
+    },
+    ("GET", "/production-progress/exec-cockpit/orders"): {
+        "name": "经营驾驶舱订单钻取",
+        "permission_code": "production_progress:view",
+    },
+    ("GET", "/production-progress/manage-cockpit"): {
+        "name": "生产驾驶舱概览",
+        "permission_code": "production_progress:view",
+    },
+    ("GET", "/production-progress/manage-cockpit/lines/{line_id}"): {
+        "name": "生产驾驶舱产线详情",
+        "permission_code": "production_progress:view",
+    },
     ("POST", "/production-progress/mp/identify"): {
         "name": "小程序作业人识别",
         "permission_code": "",
@@ -227,6 +243,10 @@ API_META_OVERLAYS: dict[tuple[str, str], dict[str, str]] = {
     },
     ("GET", "/production-progress/mp/factory-wxacode"): {
         "name": "下载厂码小程序码",
+        "permission_code": "production_progress:view",
+    },
+    ("GET", "/production-progress/mp/today"): {
+        "name": "小程序今日红点",
         "permission_code": "production_progress:view",
     },
     ("GET", "/production-progress/shop-floor-reports"): {
@@ -275,6 +295,14 @@ API_META_OVERLAYS: dict[tuple[str, str], dict[str, str]] = {
     },
     ("POST", "/production-progress/shop-floor-reports/{report_id}/review"): {
         "name": "生产进度日报确认",
+        "permission_code": "production_progress:review",
+    },
+    ("POST", "/production-progress/shop-floor-reports/{report_id}/resubmit"): {
+        "name": "生产进度驳回重报",
+        "permission_code": "production_progress:report",
+    },
+    ("POST", "/production-progress/shop-floor-reports/{report_id}/correct"): {
+        "name": "生产进度已确认修正",
         "permission_code": "production_progress:review",
     },
     ("DELETE", "/production-progress/shop-floor-reports/{report_id}"): {

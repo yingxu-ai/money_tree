@@ -7,7 +7,7 @@ from datetime import date, datetime, timedelta
 from threading import Lock
 from typing import Any
 
-from app.core.exceptions import NotFoundException, ValidationException
+from app.core.exceptions import NotFoundException, PermissionException, ValidationException
 from app.modules.scheduling.persist import load_scheduling_payload, save_scheduling_payload
 
 # 旧写死锚点已废弃；种子日期一律相对「今天」（见 _d）
@@ -707,6 +707,7 @@ def _build_seed() -> dict[str, Any]:
             "due_date": _d(6),
             "priority": "normal",
             "wo_kind": "normal",
+            "owner_person_id": "p1",
             "status": "producing",
         },
         {
@@ -718,6 +719,7 @@ def _build_seed() -> dict[str, Any]:
             "due_date": _d(5),
             "priority": "rush",
             "wo_kind": "repair",
+            "owner_person_id": "p2",
             "status": "pending",
         },
         {
@@ -729,6 +731,7 @@ def _build_seed() -> dict[str, Any]:
             "due_date": _d(-1),
             "priority": "normal",
             "wo_kind": "normal",
+            "owner_person_id": "p1",
             "status": "done",
         },
     ]
@@ -1188,6 +1191,7 @@ def _build_progress_bulk_seed(*, person_count: int = 150, days: int = 21) -> dic
             "due_date": _d(14),
             "priority": "high",
             "wo_kind": "normal",
+            "owner_person_id": "p1",
             "status": "producing",
         },
         {
@@ -1199,6 +1203,7 @@ def _build_progress_bulk_seed(*, person_count: int = 150, days: int = 21) -> dic
             "due_date": _d(14),
             "priority": "normal",
             "wo_kind": "normal",
+            "owner_person_id": "p2",
             "status": "producing",
         },
         {
@@ -1210,6 +1215,7 @@ def _build_progress_bulk_seed(*, person_count: int = 150, days: int = 21) -> dic
             "due_date": _d(10),
             "priority": "rush",
             "wo_kind": "normal",
+            "owner_person_id": "p3",
             "status": "producing",
         },
     ]
@@ -2079,11 +2085,38 @@ class SchedulingStore:
 
     def _enrich_order(self, order: dict) -> dict:
         wos = [w for w in self._data["work_orders"] if w.get("order_id") == order["id"]]
+        mode = self._production_mode_of(order)
         return {
             **order,
+            "production_mode": mode,
+            "production_mode_label": "流水线生产" if mode == "line" else "离散工序生产",
             "work_order_count": len(wos),
             "source_type_label": "客户订单" if order.get("source_type") == "customer" else "内部生产",
         }
+
+    @staticmethod
+    def _production_mode_of(order: dict | None) -> str:
+        """订单生产模式：显式字段优先；产品名含「线束」视为流水线；默认离散。"""
+        if not order:
+            return "discrete"
+        raw = (order.get("production_mode") or "").strip().lower()
+        if raw in ("line", "flow", "assembly_line", "流水线"):
+            return "line"
+        if raw in ("discrete", "process", "离散"):
+            return "discrete"
+        product = (order.get("product") or "").strip()
+        if "线束" in product:
+            return "line"
+        return "discrete"
+
+    def _resolve_wo_owner(self, wo: dict) -> tuple[str | None, str | None]:
+        """返回 (owner_person_id, owner_person_name)。"""
+        oid = (wo.get("owner_person_id") or "").strip() or None
+        if not oid:
+            return None, None
+        person = self._person_map().get(oid) or {}
+        name = (person.get("name") or "").strip() or None
+        return oid, name
 
     def _enrich_work_order(self, wo: dict) -> dict:
         order = self._order_map().get(wo.get("order_id") or "", {})
@@ -2092,12 +2125,15 @@ class SchedulingStore:
         plan_qty = wo.get("plan_qty")
         if plan_qty in (None, ""):
             plan_qty = order.get("plan_qty")
+        owner_id, owner_name = self._resolve_wo_owner(wo)
         return {
             **wo,
             "wo_kind": kind,
             "wo_kind_label": kind_label,
             "plan_qty": float(plan_qty) if plan_qty not in (None, "") else None,
             "quantity": float(plan_qty) if plan_qty not in (None, "") else None,
+            "owner_person_id": owner_id,
+            "owner_person_name": owner_name,
             "order_code": order.get("code") or wo.get("order_code"),
             "order_name": order.get("name"),
             "source_type": order.get("source_type") or "internal",
@@ -4744,6 +4780,9 @@ class SchedulingStore:
                 plan_qty = order.get("plan_qty")
             if plan_qty not in (None, "") and order.get("plan_qty") in (None, ""):
                 order["plan_qty"] = float(plan_qty)
+            owner_id = (payload.get("owner_person_id") or "").strip() or None
+            if owner_id and owner_id not in self._person_map():
+                raise ValidationException("负责人不存在或已停用")
             wo = {
                 "id": f"wo-{seq}",
                 "order_id": order_id,
@@ -4756,6 +4795,7 @@ class SchedulingStore:
                 "priority": payload.get("priority") or "normal",
                 "wo_kind": kind,
                 "wo_kind_label": kind_label,
+                "owner_person_id": owner_id,
                 "status": "pending",
                 "created_at": now,
                 "created_by": actor,
@@ -4931,6 +4971,11 @@ class SchedulingStore:
             for key in ("name", "product", "priority"):
                 if key in payload and payload[key] is not None:
                     wo[key] = payload[key]
+            if "owner_person_id" in payload:
+                owner_id = (payload.get("owner_person_id") or "").strip() or None
+                if owner_id and owner_id not in self._person_map():
+                    raise ValidationException("负责人不存在或已停用")
+                wo["owner_person_id"] = owner_id
             if "plan_qty" in payload or "quantity" in payload:
                 pq = payload.get("plan_qty")
                 if pq is None:
@@ -7479,7 +7524,38 @@ class SchedulingStore:
         seq = self._data.setdefault("_seq", {})
         if "shop_floor_report" not in seq:
             seq["shop_floor_report"] = len(self._data["shop_floor_reports"])
-        self._ensure_shop_floor_settings_unlocked()
+        # 兼容旧数据：补齐 history 数组
+        for r in self._data["shop_floor_reports"]:
+            if not isinstance(r.get("history"), list):
+                r["history"] = []
+
+    def _audit_append(
+        self,
+        row: dict[str, Any],
+        *,
+        action: str,
+        actor: str | None,
+        note: str | None = None,
+        changes: dict[str, Any] | None = None,
+    ) -> None:
+        """报工/成品每一步留痕，供审计详情展示。"""
+        hist = row.get("history")
+        if not isinstance(hist, list):
+            hist = []
+            row["history"] = hist
+        seq = self._data.setdefault("_seq", {})
+        n = int(seq.get("audit_history") or 0) + 1
+        seq["audit_history"] = n
+        # action 存字典码 shop_floor_audit_action；文案由前端字典解析，不在此硬编码
+        entry = {
+            "id": f"ah-{n}",
+            "at": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+            "action": action,
+            "actor": (actor or "").strip() or "系统",
+            "note": (note or "").strip() or None,
+            "changes": changes or None,
+        }
+        hist.append(entry)
 
     def _ensure_shop_floor_settings_unlocked(self) -> dict[str, Any]:
         raw = self._data.get("shop_floor_settings")
@@ -7605,15 +7681,10 @@ class SchedulingStore:
             "confirmer_name": confirmer,
             "shift_family_id": fam,
             "shift_name": shift_name,
-            "status_label": {
-                "pending": "待确认",
-                "confirmed": "已确认",
-                "rejected": "已驳回",
-            }.get(row.get("status") or "", row.get("status") or ""),
-            "link_type_label": {
-                "work_order": "工单",
-                "product": "产品",
-            }.get(row.get("link_type") or "", row.get("link_type") or ""),
+            # 文案由前端字典解析（shop_floor_report_status / shop_floor_link_type）
+            "status_label": row.get("status") or "",
+            "link_type_label": row.get("link_type") or "",
+            "history": list(row.get("history") or []),
         }
 
     def _resolve_shop_floor_link(
@@ -7914,7 +7985,20 @@ class SchedulingStore:
             "reviewed_by": None,
             "reviewed_by_user_id": None,
             "review_note": "",
+            "history": [],
         }
+        self._audit_append(
+            row,
+            action="submit",
+            actor=applicant,
+            note=("历史补报" if is_backfill else None),
+            changes={
+                "qty": qty,
+                "process_name": process_name,
+                "product": product,
+                "work_order_label": wo_label,
+            },
+        )
         self._data["shop_floor_reports"].append(row)
         person = self._person_map().get(person_id) or {}
         verb = "历史补报" if is_backfill else "生产日报提交"
@@ -7923,6 +8007,7 @@ class SchedulingStore:
             process_name,
             f"{verb} · {work_date} · {qty:g} 件（待确认）· 作业人 {person.get('name') or ''}",
         )
+        self._persist_unlocked()
         return self._enrich_shop_floor_report(row)
 
     def submit_shop_floor_report(self, payload: dict[str, Any]) -> dict[str, Any]:
@@ -8052,9 +8137,11 @@ class SchedulingStore:
         if action == "reject" and not review_note:
             raise ValidationException("驳回时请填写原因，方便作业人修改")
         now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+        actor = (reviewer or "").strip() or "车间主任"
+        prev_status = row.get("status")
         row["status"] = "confirmed" if action == "confirm" else "rejected"
         row["reviewed_at"] = now
-        row["reviewed_by"] = (reviewer or "").strip() or "车间主任"
+        row["reviewed_by"] = actor
         try:
             row["reviewed_by_user_id"] = (
                 int(reviewer_user_id) if reviewer_user_id is not None else None
@@ -8062,6 +8149,13 @@ class SchedulingStore:
         except (TypeError, ValueError):
             row["reviewed_by_user_id"] = None
         row["review_note"] = review_note
+        self._audit_append(
+            row,
+            action=action,
+            actor=actor,
+            note=review_note or None,
+            changes={"status": {"from": prev_status, "to": row["status"]}},
+        )
         person = self._person_map().get(row.get("person_id") or "") or {}
         verb = "确认" if action == "confirm" else "驳回"
         self._append_event(
@@ -8069,6 +8163,7 @@ class SchedulingStore:
             row.get("process_name") or "",
             f"生产日报{verb} · {person.get('name') or ''} · {row.get('work_date')}",
         )
+        self._persist_unlocked()
         return self._enrich_shop_floor_report(row)
 
     def delete_shop_floor_report(self, report_id: str) -> dict[str, Any]:
@@ -8098,7 +8193,131 @@ class SchedulingStore:
                     f"仅允许删除近 {backfill_days} 天内未确认的报工"
                 )
             logs.pop(idx)
+            self._persist_unlocked()
             return {"ok": True, "deleted_id": report_id}
+
+    def resubmit_shop_floor_report(
+        self,
+        report_id: str,
+        payload: dict[str, Any],
+        *,
+        require_person_id: str | None = None,
+    ) -> dict[str, Any]:
+        """已驳回报工：改正后再次提交，回到待确认，并写历史。"""
+        with self._lock:
+            self._ensure_shop_floor_reports_unlocked()
+            row = next(
+                (r for r in self._data["shop_floor_reports"] if r.get("id") == report_id),
+                None,
+            )
+            if not row:
+                raise NotFoundException("日报不存在")
+            if require_person_id and row.get("person_id") != require_person_id:
+                raise PermissionException("只能重报本人日报")
+            if row.get("status") != "rejected":
+                raise ValidationException("仅已驳回的日报可重报")
+            qty = float(payload.get("qty") if payload.get("qty") is not None else row.get("qty") or 0)
+            if qty <= 0:
+                raise ValidationException("完成数量须大于 0")
+            process_name = (payload.get("process_name") or row.get("process_name") or "").strip()
+            if not process_name:
+                raise ValidationException("请填写工序")
+            note = (payload.get("note") if "note" in payload else row.get("note")) or ""
+            note = str(note).strip()
+            actor = (
+                (payload.get("submitted_by") or payload.get("applicant_name") or "").strip()
+                or (row.get("submitted_by") or "").strip()
+                or "现场"
+            )
+            before = {
+                "qty": row.get("qty"),
+                "process_name": row.get("process_name"),
+                "note": row.get("note"),
+                "status": row.get("status"),
+            }
+            row["qty"] = qty
+            row["process_name"] = process_name
+            row["note"] = note
+            if "hours" in payload and payload.get("hours") is not None:
+                row["hours"] = float(payload.get("hours") or 0)
+            if "start_time" in payload:
+                row["start_time"] = (payload.get("start_time") or "").strip()[:5] or None
+            if "end_time" in payload:
+                row["end_time"] = (payload.get("end_time") or "").strip()[:5] or None
+            if "equipment_name" in payload or "equipment_id" in payload:
+                eid = (payload.get("equipment_id") or "").strip() or None
+                ename = (payload.get("equipment_name") or "").strip() or None
+                row["equipment_id"] = eid
+                row["equipment_name"] = ename
+            now = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+            row["status"] = "pending"
+            row["submitted_at"] = now
+            row["submitted_by"] = actor
+            row["reviewed_at"] = None
+            row["reviewed_by"] = None
+            row["reviewed_by_user_id"] = None
+            # 保留上次驳回原因便于对照，详情历史里也有
+            self._audit_append(
+                row,
+                action="resubmit",
+                actor=actor,
+                note=(payload.get("resubmit_note") or note or None),
+                changes={
+                    "qty": {"from": before["qty"], "to": qty},
+                    "process_name": {"from": before["process_name"], "to": process_name},
+                    "status": {"from": "rejected", "to": "pending"},
+                },
+            )
+            self._persist_unlocked()
+            return self._enrich_shop_floor_report(row)
+
+    def correct_shop_floor_report(
+        self, report_id: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        """已确认报工修正：须写原因，回到待确认并留痕。"""
+        with self._lock:
+            self._ensure_shop_floor_reports_unlocked()
+            row = next(
+                (r for r in self._data["shop_floor_reports"] if r.get("id") == report_id),
+                None,
+            )
+            if not row:
+                raise NotFoundException("日报不存在")
+            if row.get("status") != "confirmed":
+                raise ValidationException("仅已确认的日报可修正")
+            reason = (payload.get("note") or payload.get("correct_note") or "").strip()
+            if not reason:
+                raise ValidationException("修正请写明原因，便于审计")
+            qty = float(payload.get("qty") if payload.get("qty") is not None else row.get("qty") or 0)
+            if qty <= 0:
+                raise ValidationException("完成数量须大于 0")
+            actor = (
+                (payload.get("submitted_by") or payload.get("reviewed_by") or "").strip()
+                or "车间主任"
+            )
+            before = {"qty": row.get("qty"), "hours": row.get("hours"), "status": row.get("status")}
+            row["qty"] = qty
+            if "hours" in payload and payload.get("hours") is not None:
+                row["hours"] = float(payload.get("hours") or 0)
+            if "process_name" in payload and (payload.get("process_name") or "").strip():
+                row["process_name"] = (payload.get("process_name") or "").strip()
+            row["status"] = "pending"
+            row["review_note"] = reason
+            row["reviewed_at"] = None
+            row["reviewed_by"] = None
+            row["reviewed_by_user_id"] = None
+            self._audit_append(
+                row,
+                action="correct",
+                actor=actor,
+                note=reason,
+                changes={
+                    "qty": {"from": before["qty"], "to": qty},
+                    "status": {"from": "confirmed", "to": "pending"},
+                },
+            )
+            self._persist_unlocked()
+            return self._enrich_shop_floor_report(row)
 
     def _ensure_shop_floor_finished_unlocked(self) -> None:
         if not isinstance(self._data.get("shop_floor_finished"), list):
@@ -8106,6 +8325,16 @@ class SchedulingStore:
         seq = self._data.setdefault("_seq", {})
         if "shop_floor_finished" not in seq:
             seq["shop_floor_finished"] = len(self._data["shop_floor_finished"])
+        for r in self._data["shop_floor_finished"]:
+            if not isinstance(r.get("history"), list):
+                r["history"] = []
+
+    @staticmethod
+    def _finished_yield_qty(row: dict[str, Any]) -> float:
+        """日合计/产量口径：优先质检合格数；旧数据无该字段时回落成品数。"""
+        if row.get("qualified_qty") is not None and row.get("qualified_qty") != "":
+            return float(row.get("qualified_qty") or 0)
+        return float(row.get("confirmed_qty") or 0)
 
     def _iter_days(self, date_from: str, date_to: str) -> list[str]:
         d0 = date.fromisoformat(date_from[:10])
@@ -8414,7 +8643,7 @@ class SchedulingStore:
                     )
 
             confirmed_qty = sum(
-                float(c.get("confirmed_qty") or 0)
+                self._finished_yield_qty(c)
                 for c in confirms
                 if (c.get("status") or "confirmed") == "confirmed"
             )
@@ -8450,7 +8679,7 @@ class SchedulingStore:
                 ]
                 day_confirmed_sum = (
                     round(
-                        sum(float(c.get("confirmed_qty") or 0) for c in day_confirmed_only),
+                        sum(self._finished_yield_qty(c) for c in day_confirmed_only),
                         2,
                     )
                     if day_confirmed_only
@@ -8592,6 +8821,11 @@ class SchedulingStore:
                         if matched and matched.get("confirmed_qty") is not None
                         else None
                     )
+                    shift_qualified = (
+                        float(matched["qualified_qty"])
+                        if matched and matched.get("qualified_qty") is not None
+                        else (shift_qty if matched else None)
+                    )
                     # 申请人/时间：成品单优先（手工登记），否则回落报工申请人
                     sub_by = (
                         ((matched.get("submitted_by") or "").strip() or None)
@@ -8619,6 +8853,7 @@ class SchedulingStore:
                             "suggested_qty": round(float(acc["qty"]), 2),
                             "day_suggested_qty": day_suggested,
                             "confirmed_qty": shift_qty,
+                            "qualified_qty": shift_qualified,
                             "day_confirmed_qty": day_confirmed_sum,
                             "confirm_id": matched.get("id") if matched else None,
                             "status": fin_status,
@@ -8636,6 +8871,7 @@ class SchedulingStore:
                             )
                             if matched and fin_status == "rejected"
                             else None,
+                            "history": list(matched.get("history") or []) if matched else [],
                             "shift_count": len(shift_items),
                         }
                     )
@@ -8750,6 +8986,17 @@ class SchedulingStore:
             if action in ("apply", "confirm", "modify") and qty is None:
                 raise ValidationException("请填写成品数量")
 
+            # 质检合格数：未传则默认等于成品数；不可大于成品数
+            qual_raw = payload.get("qualified_qty")
+            if qual_raw is None or qual_raw == "":
+                qualified: float | None = qty
+            else:
+                qualified = float(qual_raw)
+                if qualified < 0:
+                    raise ValidationException("质检合格数量不能为负")
+            if qty is not None and qualified is not None and qualified > qty:
+                raise ValidationException("质检合格数量不能大于成品数量")
+
             suggested = float(payload.get("suggested_qty") or 0)
             shift_name_raw = (payload.get("shift_name") or "").strip()
             shift_family_id = (payload.get("shift_family_id") or "").strip() or None
@@ -8797,7 +9044,11 @@ class SchedulingStore:
                 if existing and existing.get("status") == "confirmed":
                     raise ValidationException("该班次已确认，请用「修改」改数量或「驳回」")
                 if existing:
+                    before_qty = existing.get("confirmed_qty")
+                    before_qual = existing.get("qualified_qty")
+                    before_status = existing.get("status")
                     existing["confirmed_qty"] = qty
+                    existing["qualified_qty"] = qualified if qualified is not None else qty
                     existing["suggested_qty"] = suggested
                     existing["status"] = "pending"
                     existing["submitted_by"] = applicant
@@ -8809,6 +9060,20 @@ class SchedulingStore:
                     existing["rejected_at"] = None
                     existing["note"] = note
                     _touch_shift(existing)
+                    self._audit_append(
+                        existing,
+                        action="apply",
+                        actor=applicant,
+                        note=note or None,
+                        changes={
+                            "confirmed_qty": {"from": before_qty, "to": qty},
+                            "qualified_qty": {
+                                "from": before_qual,
+                                "to": existing.get("qualified_qty"),
+                            },
+                            "status": {"from": before_status, "to": "pending"},
+                        },
+                    )
                     self._persist_unlocked()
                     return deepcopy(existing)
                 rid = self._next_id("shop_floor_finished", "sff")
@@ -8820,6 +9085,7 @@ class SchedulingStore:
                     "shift_family_id": shift_family_id,
                     "suggested_qty": suggested,
                     "confirmed_qty": qty,
+                    "qualified_qty": qualified if qualified is not None else qty,
                     "status": "pending",
                     "submitted_by": applicant,
                     "submitted_at": now,
@@ -8827,7 +9093,19 @@ class SchedulingStore:
                     "confirmed_at": None,
                     "reject_note": "",
                     "note": note,
+                    "history": [],
                 }
+                self._audit_append(
+                    row,
+                    action="apply",
+                    actor=applicant,
+                    note=note or None,
+                    changes={
+                        "confirmed_qty": qty,
+                        "qualified_qty": row.get("qualified_qty"),
+                        "status": "pending",
+                    },
+                )
                 rows.append(row)
                 self._persist_unlocked()
                 return deepcopy(row)
@@ -8837,11 +9115,27 @@ class SchedulingStore:
                     raise ValidationException("尚无成品记录，请先确认或手工登记")
                 if existing.get("status") == "rejected":
                     raise ValidationException("已驳回记录不可直接改数，请重新登记或确认")
+                before_qty = existing.get("confirmed_qty")
+                before_qual = existing.get("qualified_qty")
                 existing["confirmed_qty"] = qty
+                existing["qualified_qty"] = qualified if qualified is not None else qty
                 if payload.get("suggested_qty") is not None:
                     existing["suggested_qty"] = suggested
                 existing["note"] = note or (existing.get("note") or "")
                 _touch_shift(existing)
+                self._audit_append(
+                    existing,
+                    action="modify",
+                    actor=actor,
+                    note=note or None,
+                    changes={
+                        "confirmed_qty": {"from": before_qty, "to": qty},
+                        "qualified_qty": {
+                            "from": before_qual,
+                            "to": existing.get("qualified_qty"),
+                        },
+                    },
+                )
                 self._persist_unlocked()
                 return deepcopy(existing)
 
@@ -8857,6 +9151,11 @@ class SchedulingStore:
                         "shift_family_id": shift_family_id,
                         "suggested_qty": suggested,
                         "confirmed_qty": qty if qty is not None else 0,
+                        "qualified_qty": (
+                            qualified
+                            if qualified is not None
+                            else (qty if qty is not None else 0)
+                        ),
                         "status": "rejected",
                         "submitted_by": applicant,
                         "submitted_at": now,
@@ -8866,10 +9165,19 @@ class SchedulingStore:
                         "rejected_at": now,
                         "reject_note": note,
                         "note": note,
+                        "history": [],
                     }
+                    self._audit_append(
+                        row,
+                        action="reject",
+                        actor=actor,
+                        note=note,
+                        changes={"status": {"from": None, "to": "rejected"}},
+                    )
                     rows.append(row)
                     self._persist_unlocked()
                     return deepcopy(row)
+                before_status = existing.get("status")
                 existing["status"] = "rejected"
                 existing["rejected_by"] = actor
                 existing["rejected_at"] = now
@@ -8878,13 +9186,28 @@ class SchedulingStore:
                 existing["confirmed_by"] = None
                 existing["confirmed_at"] = None
                 _touch_shift(existing)
+                self._audit_append(
+                    existing,
+                    action="reject",
+                    actor=actor,
+                    note=note,
+                    changes={"status": {"from": before_status, "to": "rejected"}},
+                )
                 self._persist_unlocked()
                 return deepcopy(existing)
 
             # confirm
             if existing:
+                before_qty = existing.get("confirmed_qty")
+                before_qual = existing.get("qualified_qty")
+                before_status = existing.get("status")
                 if qty is not None:
                     existing["confirmed_qty"] = qty
+                existing["qualified_qty"] = (
+                    qualified
+                    if qualified is not None
+                    else existing.get("confirmed_qty")
+                )
                 existing["suggested_qty"] = suggested
                 existing["status"] = "confirmed"
                 if not (existing.get("submitted_by") or "").strip():
@@ -8898,6 +9221,20 @@ class SchedulingStore:
                 existing["rejected_at"] = None
                 existing["note"] = note
                 _touch_shift(existing)
+                self._audit_append(
+                    existing,
+                    action="confirm",
+                    actor=actor,
+                    note=note or None,
+                    changes={
+                        "confirmed_qty": {"from": before_qty, "to": existing.get("confirmed_qty")},
+                        "qualified_qty": {
+                            "from": before_qual,
+                            "to": existing.get("qualified_qty"),
+                        },
+                        "status": {"from": before_status, "to": "confirmed"},
+                    },
+                )
                 self._persist_unlocked()
                 return deepcopy(existing)
             rid = self._next_id("shop_floor_finished", "sff")
@@ -8909,6 +9246,7 @@ class SchedulingStore:
                 "shift_family_id": shift_family_id,
                 "suggested_qty": suggested,
                 "confirmed_qty": qty,
+                "qualified_qty": qualified if qualified is not None else qty,
                 "status": "confirmed",
                 "submitted_by": applicant,
                 "submitted_at": now,
@@ -8916,7 +9254,19 @@ class SchedulingStore:
                 "confirmed_at": now,
                 "reject_note": "",
                 "note": note,
+                "history": [],
             }
+            self._audit_append(
+                row,
+                action="confirm",
+                actor=actor,
+                note=note or None,
+                changes={
+                    "confirmed_qty": qty,
+                    "qualified_qty": row.get("qualified_qty"),
+                    "status": "confirmed",
+                },
+            )
             rows.append(row)
             self._persist_unlocked()
             return deepcopy(row)
@@ -9084,6 +9434,7 @@ class SchedulingStore:
                     return None
 
             items = []
+            wo_map = self._wo_map()
             for key, bucket in buckets.items():
                 due = (bucket.get("due_date") or "")[:10] or None
                 processes = sorted(
@@ -9093,6 +9444,13 @@ class SchedulingStore:
                 last_person = self._person_map().get(bucket.get("last_person_id") or "") or {}
                 total_qty = sum(float(p.get("qty") or 0) for p in processes)
                 link_type = bucket.get("link_type") or "work_order"
+                owner_id = None
+                owner_name = None
+                wid = bucket.get("work_order_id")
+                if wid and link_type == "work_order":
+                    owner_id, owner_name = self._resolve_wo_owner(wo_map.get(wid) or {})
+                # 责任人：工单负责人优先；否则回退最近报工人
+                holder = owner_name or last_person.get("name")
                 items.append(
                     {
                         "id": key,
@@ -9109,7 +9467,10 @@ class SchedulingStore:
                         "total_confirmed_qty": total_qty,
                         "processes": processes,
                         "current_process": bucket.get("last_process") or None,
-                        "current_holder": last_person.get("name"),
+                        "current_holder": holder,
+                        "owner_person_id": owner_id,
+                        "owner_person_name": owner_name,
+                        "last_reporter_name": last_person.get("name") or None,
                         "last_report_at": bucket.get("last_report_at") or None,
                         "has_reports": bool(processes),
                     }
@@ -9142,11 +9503,20 @@ class SchedulingStore:
                     key=lambda x: -float(x.get("qty") or 0),
                 )
                 last_person = self._person_map().get(bucket.get("last_person_id") or "") or {}
-                wo_codes = [
-                    (w.get("code") or "")
+                linked_wos = [
+                    w
                     for w in (self._data.get("work_orders") or [])
                     if w.get("order_id") == oid and w.get("status") != "cancelled"
                 ]
+                wo_codes = [(w.get("code") or "") for w in linked_wos]
+                # 订单责任人：取下属工单中第一个已指定的负责人
+                order_owner_name = None
+                for w in linked_wos:
+                    _, oname = self._resolve_wo_owner(w)
+                    if oname:
+                        order_owner_name = oname
+                        break
+                holder = order_owner_name or last_person.get("name")
                 order_items.append(
                     {
                         "id": f"order:{oid}",
@@ -9162,7 +9532,9 @@ class SchedulingStore:
                         "total_confirmed_qty": sum(float(p.get("qty") or 0) for p in processes),
                         "processes": processes,
                         "current_process": bucket.get("last_process") or None,
-                        "current_holder": last_person.get("name"),
+                        "current_holder": holder,
+                        "owner_person_name": order_owner_name,
+                        "last_reporter_name": last_person.get("name") or None,
                         "last_report_at": bucket.get("last_report_at") or None,
                         "has_reports": bool(processes),
                     }
@@ -9404,8 +9776,10 @@ class SchedulingStore:
                 reverse=True,
             )
 
-            # 成品确认（按产品名对上）
-            finished_confirmed = 0.0
+            # 成品确认（按产品名对上）：总产出=confirmed_qty，合格=_finished_yield_qty
+            finished_output = 0.0
+            finished_good = 0.0
+            finished_by_day: dict[str, dict[str, Any]] = {}
             if product_name:
                 for f in self._data.get("shop_floor_finished") or []:
                     if f.get("status") != "confirmed":
@@ -9415,16 +9789,43 @@ class SchedulingStore:
                     fd = (f.get("work_date") or "")[:10]
                     if d0 and d1 and not (d0 <= fd <= d1):
                         continue
-                    finished_confirmed += float(f.get("confirmed_qty") or 0)
+                    out_qty = float(f.get("confirmed_qty") or 0)
+                    good_qty = self._finished_yield_qty(f)
+                    finished_output += out_qty
+                    finished_good += good_qty
+                    if fd:
+                        cell = finished_by_day.setdefault(
+                            fd,
+                            {
+                                "date": fd,
+                                "output_qty": 0.0,
+                                "good_qty": 0.0,
+                                "defect_qty": 0.0,
+                                "count": 0,
+                            },
+                        )
+                        cell["output_qty"] += out_qty
+                        cell["good_qty"] += good_qty
+                        cell["defect_qty"] += max(0.0, out_qty - good_qty)
+                        cell["count"] += 1
 
-            # 近 7 日 / 今日（仅已确认）
+            finished_defect = max(0.0, finished_output - finished_good)
+            pass_rate = (
+                round(finished_good / finished_output * 100, 1) if finished_output > 0 else None
+            )
+
+            # 近 7 日 / 今日：优先成品合格，否则回退工序确认
             day7 = (today - timedelta(days=6)).isoformat()
             qty_7d = 0.0
             days_with_qty = 0
             today_qty = 0.0
             last_produce_date: str | None = None
-            for day_key, b in by_day.items():
-                cq = float(b.get("confirmed_qty") or 0)
+            day_source = finished_by_day if finished_by_day else by_day
+            for day_key, b in day_source.items():
+                if finished_by_day:
+                    cq = float(b.get("good_qty") or 0)
+                else:
+                    cq = float(b.get("confirmed_qty") or 0)
                 if cq <= 0:
                     continue
                 if day_key >= day7:
@@ -9467,11 +9868,19 @@ class SchedulingStore:
             except ValueError:
                 days_to_due = None
 
-            progress_pct = (
-                round(min(100.0, confirmed_qty / plan_qty * 100), 1)
-                if plan_qty and plan_qty > 0
+            # 主进度：合格÷计划；无成品确认时不拿工序加总冒充完成率
+            if plan_qty and plan_qty > 0 and finished_good > 0:
+                progress_pct = round(min(100.0, finished_good / plan_qty * 100), 1)
+            elif plan_qty and plan_qty > 0 and finished_output > 0:
+                progress_pct = round(min(100.0, finished_good / plan_qty * 100), 1)
+            else:
+                progress_pct = None
+            output_progress_pct = (
+                round(min(100.0, finished_output / plan_qty * 100), 1)
+                if plan_qty and plan_qty > 0 and finished_output > 0
                 else None
             )
+            finished_confirmed = finished_good  # 兼容旧字段：表示合格关门产量
             last_person = self._person_map().get(last_person_id or "") or {}
             last_dt = self._parse_report_dt(last_report_at)
             now = datetime.now()
@@ -9494,6 +9903,9 @@ class SchedulingStore:
                     if pe:
                         end_cands.append(pe)
             for day_key in by_day:
+                start_cands.append(day_key)
+                end_cands.append(day_key)
+            for day_key in finished_by_day:
                 start_cands.append(day_key)
                 end_cands.append(day_key)
             if due:
@@ -9528,7 +9940,7 @@ class SchedulingStore:
                 "id": tid,
                 "date_from": d0,
                 "date_to": d1,
-                "note": "粗略看交期与累计；明细按日–班–设备–人–工序。正式产量以已确认为准。",
+                "note": "经营完成率以质检合格为准；工序报工解释效率与在制。返修合格记在合格确认日（不回写历史）。",
                 "summary": {
                     "scope": scope_n,
                     "id": tid,
@@ -9543,12 +9955,17 @@ class SchedulingStore:
                     "period_end": period_end,
                     "plan_qty": plan_qty,
                     "progress_pct": progress_pct,
+                    "output_progress_pct": output_progress_pct,
                     "total_confirmed_qty": confirmed_qty,
                     "total_pending_qty": pending_qty,
                     "total_rejected_qty": rejected_qty,
-                    "finished_confirmed_qty": finished_confirmed,
+                    "finished_output_qty": round(finished_output, 2),
+                    "finished_good_qty": round(finished_good, 2),
+                    "finished_defect_qty": round(finished_defect, 2),
+                    "pass_rate": pass_rate,
+                    "finished_confirmed_qty": round(finished_confirmed, 2),
                     "finished_gap": (
-                        round(max(0.0, (plan_qty or 0) - finished_confirmed), 1)
+                        round(max(0.0, (plan_qty or 0) - finished_good), 1)
                         if plan_qty
                         else None
                     ),
@@ -9577,6 +9994,16 @@ class SchedulingStore:
                     ],
                 },
                 "by_day": _sorted_buckets(by_day, prefer_date=True),
+                "finished_by_day": [
+                    {
+                        "date": b["date"],
+                        "output_qty": round(float(b.get("output_qty") or 0), 2),
+                        "good_qty": round(float(b.get("good_qty") or 0), 2),
+                        "defect_qty": round(float(b.get("defect_qty") or 0), 2),
+                        "count": int(b.get("count") or 0),
+                    }
+                    for b in sorted(finished_by_day.values(), key=lambda x: x.get("date") or "")
+                ],
                 "by_shift": _sorted_buckets(by_shift),
                 "by_equipment": _sorted_buckets(by_equipment),
                 "by_person": _sorted_buckets(by_person),
@@ -9711,6 +10138,22 @@ class SchedulingStore:
                     if plan_qty and plan_qty > 0
                     else None
                 )
+                holder = (it.get("current_holder") or "").strip() or None
+                eq_name = last_eq.get(key) or None
+                cause_bits: list[str] = []
+                if is_overdue:
+                    cause_bits.append(f"逾期 {abs(int(days))} 天")
+                elif is_near:
+                    cause_bits.append(f"临期剩 {int(days)} 天")
+                if is_silent and silent_hours_val is not None:
+                    cause_bits.append(f"静默 {silent_hours_val:g}h")
+                cause_bits.append(f"卡在{proc_name}")
+                if tone == "red":
+                    suggested = "找责任人核对缺口"
+                elif tone == "yellow":
+                    suggested = "查人/机卡点并加催"
+                else:
+                    suggested = "维持节奏"
                 active.append(
                     {
                         "id": key,
@@ -9721,8 +10164,8 @@ class SchedulingStore:
                         or it.get("product"),
                         "product": it.get("product"),
                         "current_process": it.get("current_process"),
-                        "current_holder": it.get("current_holder"),
-                        "equipment_name": last_eq.get(key) or None,
+                        "current_holder": holder,
+                        "equipment_name": eq_name,
                         "total_confirmed_qty": done_qty,
                         "plan_qty": plan_qty,
                         "progress_pct": progress_pct,
@@ -9733,6 +10176,8 @@ class SchedulingStore:
                         "lane": proc_name,
                         "tone": tone,
                         "wo_status": it.get("wo_status"),
+                        "cause": "；".join(cause_bits),
+                        "suggested_action": suggested,
                     }
                 )
             active.sort(
@@ -9760,6 +10205,10 @@ class SchedulingStore:
                 suggested_action: str,
                 link: str,
                 owner_role: str,
+                owner: str | None = None,
+                equipment_name: str | None = None,
+                cause: str | None = None,
+                avoid_hint: str | None = None,
             ) -> None:
                 nonlocal _action_seq
                 _action_seq += 1
@@ -9775,6 +10224,10 @@ class SchedulingStore:
                         "suggested_action": suggested_action,
                         "link": link,
                         "owner_role": owner_role,
+                        "owner": (owner or "").strip() or None,
+                        "equipment_name": (equipment_name or "").strip() or None,
+                        "cause": (cause or "").strip() or None,
+                        "avoid_hint": (avoid_hint or "").strip() or None,
                     }
                 )
 
@@ -9782,45 +10235,71 @@ class SchedulingStore:
                 age_m = abs(int(o.get("days_to_due") or 0)) * 24 * 60
                 label = f"{o.get('order_code') or ''} · {o.get('product') or ''}".strip(" ·")
                 oid = (o.get("order_id") or str(o.get("id") or "").replace("order:", "")).strip()
+                holder = (o.get("current_holder") or "").strip() or None
+                proc = (o.get("current_process") or "").strip()
+                eq = last_eq.get(f"wo:{oid}") or last_eq.get(f"product:{(o.get('product') or '').strip()}")
+                cause_bits = [f"交期已过 {abs(int(o.get('days_to_due') or 0))} 天"]
+                if proc:
+                    cause_bits.append(f"卡在{proc}")
+                if not holder:
+                    cause_bits.append("责任人未指认")
                 _push_action(
                     type_="order_overdue",
                     level="error",
                     title="订单已逾期",
                     object_label=label or "逾期订单",
                     age_minutes=age_m,
-                    suggested_action="跟交期",
+                    suggested_action="找责任人核对缺口并改预期交期",
                     link=(
                         f"/production-progress/analysis?focus=order&id={oid}"
                         if oid
                         else "/production-progress/analysis"
                     ),
                     owner_role="manager",
+                    owner=holder,
+                    equipment_name=eq,
+                    cause="；".join(cause_bits),
+                    avoid_hint="临期前按工序盯进度；静默超一班必须升级",
                 )
 
             for a in silent_active:
                 sh = float(a.get("silent_hours") or 0)
+                holder = (a.get("current_holder") or "").strip() or None
+                eq = (a.get("equipment_name") or "").strip() or None
+                proc = (a.get("current_process") or "").strip() or "当前工序"
+                cause = f"{proc}已 {sh:g}h 无确认报工"
+                if eq:
+                    cause = f"{cause}（最近设备 {eq}）"
                 _push_action(
                     type_="wip_silent",
                     level="warning",
                     title="在制静默",
                     object_label=str(a.get("work_order_label") or a.get("product") or a.get("id")),
                     age_minutes=int(sh * 60),
-                    suggested_action="查卡点",
+                    suggested_action="查人是否在岗、设备是否停机",
                     link="/production-progress/cockpit",
                     owner_role="manager",
+                    owner=holder,
+                    equipment_name=eq,
+                    cause=cause,
+                    avoid_hint="班中抽查静默单；换班交接必须报一次",
                 )
 
             for u in unreported_list[:80]:
-                label = f"{u.get('person_name') or u.get('person_id')} · {u.get('shift_name') or '班次'}"
+                who = (u.get("person_name") or u.get("person_id") or "").strip()
+                label = f"{who} · {u.get('shift_name') or '班次'}"
                 _push_action(
                     type_="unreported",
                     level="warning",
                     title="今日应报未报",
                     object_label=label,
                     age_minutes=0,
-                    suggested_action="催报",
+                    suggested_action="班长当面催报",
                     link="/production-progress/daily",
                     owner_role="director",
+                    owner=who or None,
+                    cause="当日有排班但尚未提交报工",
+                    avoid_hint="开班点名+报工截止前提醒",
                 )
 
             timed_out_pending = 0
@@ -9830,6 +10309,7 @@ class SchedulingStore:
                 person = self._person_map().get(r.get("person_id") or "") or {}
                 who = person.get("name") or r.get("person_id") or "作业人"
                 proc = (r.get("process_name") or "").strip() or "报工"
+                eq = (r.get("equipment_name") or "").strip() or None
                 if dt and mins >= pending_h * 60:
                     timed_out_pending += 1
                     _push_action(
@@ -9838,9 +10318,13 @@ class SchedulingStore:
                         title="报工待确认超时",
                         object_label=f"{who} · {proc}",
                         age_minutes=mins,
-                        suggested_action="去确认",
+                        suggested_action="主任立刻确认或驳回",
                         link="/production-progress/daily?status=pending",
                         owner_role="director",
+                        owner=who,
+                        equipment_name=eq,
+                        cause=f"提交已超过 {pending_h:g}h 未确认，进度未入账",
+                        avoid_hint="待确认超时自动提醒主任",
                     )
             if pending_n > 0 and timed_out_pending == 0:
                 _push_action(
@@ -9849,9 +10333,11 @@ class SchedulingStore:
                     title="报工待确认",
                     object_label=f"{pending_n} 条待主任确认",
                     age_minutes=0,
-                    suggested_action="去确认",
+                    suggested_action="批量确认今日报工",
                     link="/production-progress/daily?status=pending",
                     owner_role="director",
+                    cause="有报工尚未确认，指挥台看不到真实进度",
+                    avoid_hint="每班结束前清空待确认",
                 )
 
             for r in rejected_rows[:40]:
@@ -9867,9 +10353,13 @@ class SchedulingStore:
                     title="报工已驳回",
                     object_label=obj,
                     age_minutes=0,
-                    suggested_action="督促重报",
+                    suggested_action="按驳回原因督促重报",
                     link="/production-progress/daily?status=rejected",
                     owner_role="director",
+                    owner=who,
+                    equipment_name=(r.get("equipment_name") or "").strip() or None,
+                    cause=note or "报工被驳回后未见重报",
+                    avoid_hint="驳回必须写清原因；当日闭环",
                 )
 
             for s in suggest_pending[:40]:
@@ -9879,9 +10369,11 @@ class SchedulingStore:
                     title="成品待确认",
                     object_label=f"{s.get('product')} · 建议 {s.get('suggested_qty')}",
                     age_minutes=0,
-                    suggested_action="确认成品",
+                    suggested_action="核对末道产量并确认",
                     link="/production-progress/daily",
                     owner_role="director",
+                    cause="末道有建议产量但成品尚未人工确认",
+                    avoid_hint="末道报工后同班确认成品",
                 )
 
             level_rank = {"error": 0, "warning": 1, "info": 2}
@@ -10052,6 +10544,33 @@ class SchedulingStore:
                     tags.append("静默")
                 if behind:
                     tags.append("落后")
+                holder = (o.get("current_holder") or "").strip() or None
+                proc = (o.get("current_process") or "").strip() or None
+                eq = (
+                    last_eq.get(f"wo:{oid}")
+                    or last_eq.get(f"product:{(o.get('product') or '').strip()}")
+                )
+                cause_bits: list[str] = []
+                if is_overdue:
+                    cause_bits.append(f"已逾期 {abs(int(days))} 天")
+                elif is_near:
+                    cause_bits.append(f"距交期 {int(days)} 天")
+                if behind and progress_pct is not None:
+                    cause_bits.append(f"进度仅 {progress_pct}%")
+                elif behind:
+                    cause_bits.append("几乎无确认产量")
+                if is_silent and silent_h_ord is not None:
+                    cause_bits.append(f"静默 {silent_h_ord:g}h")
+                if proc:
+                    cause_bits.append(f"卡在{proc}")
+                if is_overdue:
+                    suggested = "找责任人核对缺口并改预期"
+                elif behind or is_near:
+                    suggested = "加催当前工序 / 查设备占用"
+                elif is_silent:
+                    suggested = "查人在岗与设备状态"
+                else:
+                    suggested = "维持节奏"
                 due_rows.append(
                     {
                         "order_id": oid,
@@ -10064,12 +10583,22 @@ class SchedulingStore:
                         "done_qty": done_qty,
                         "progress_pct": progress_pct,
                         "behind": behind,
-                        "current_process": o.get("current_process"),
-                        "current_holder": o.get("current_holder"),
+                        "current_process": proc,
+                        "current_holder": holder,
+                        "equipment_name": eq,
                         "silent_hours": silent_h_ord,
                         "last_report_at": o.get("last_report_at"),
                         "risk_tags": tags,
                         "risk_tag": tags[0] if tags else None,
+                        "cause": "；".join(cause_bits) if cause_bits else None,
+                        "suggested_action": suggested,
+                        "tone": (
+                            "red"
+                            if is_overdue
+                            else "yellow"
+                            if (is_near or is_silent or behind)
+                            else "green"
+                        ),
                     }
                 )
             due_rows.sort(
@@ -10107,13 +10636,17 @@ class SchedulingStore:
                     title="交期进度落后",
                     object_label=f"{label} · {pct}%" if pct is not None else label,
                     age_minutes=0,
-                    suggested_action="加催",
+                    suggested_action=r.get("suggested_action") or "加催当前工序",
                     link=(
                         f"/production-progress/analysis?focus=order&id={oid}"
                         if oid
                         else "/production-progress/analysis"
                     ),
                     owner_role="manager",
+                    owner=r.get("current_holder"),
+                    equipment_name=r.get("equipment_name"),
+                    cause=r.get("cause"),
+                    avoid_hint="临期单每日过一次进度会；落后单优先排产能",
                 )
             actions_all = list(actions)
             actions_all.sort(
@@ -10138,7 +10671,7 @@ class SchedulingStore:
                     if r.get("status") == "confirmed" and (r.get("work_date") or "")[:10] == day
                 )
                 fq = sum(
-                    float(c.get("confirmed_qty") or 0)
+                    self._finished_yield_qty(c)
                     for c in finished_rows
                     if c.get("status") == "confirmed" and (c.get("work_date") or "")[:10] == day
                 )
@@ -10156,7 +10689,7 @@ class SchedulingStore:
             return {
                 "as_of": as_of,
                 "view": role,
-                "note": "进度来自已确认报工，非设备实时采集。静默=太久无新确认报工。",
+                "note": "进度以已确认报工为准；静默表示过久无新确认。",
                 "config": {
                     "near_days": near,
                     "silent_hours": silent_h,
@@ -10220,6 +10753,1388 @@ class SchedulingStore:
                     },
                 },
             }
+
+    def shop_floor_exec_cockpit(
+        self,
+        *,
+        as_of: str | None = None,
+        granularity: str = "day",
+        near_days: int = 3,
+        silent_hours: float = 8,
+        progress_behind_pct: float = 70,
+        process_std_minutes: dict[str, float] | None = None,
+        product_cycle_minutes: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
+        """经营驾驶舱：统一指标、分模式取数；不拆双首页。"""
+        gran = (granularity or "day").strip().lower()
+        if gran not in ("day", "week", "month"):
+            gran = "day"
+        near = max(0, min(int(near_days or 3), 14))
+        silent_h = max(1.0, float(silent_hours or 8))
+        behind_pct = max(0.0, min(100.0, float(progress_behind_pct or 70)))
+        std_map = {str(k).strip(): float(v) for k, v in (process_std_minutes or {}).items() if k and float(v or 0) > 0}
+        cycle_map = {
+            str(k).strip(): float(v)
+            for k, v in (product_cycle_minutes or {}).items()
+            if k and float(v or 0) > 0
+        }
+
+        with self._lock:
+            self._ensure_shop_floor_reports_unlocked()
+            self._ensure_shop_floor_finished_unlocked()
+            self._ensure_exec_demo_line_order_unlocked()
+            today = _planning_today()
+            if as_of:
+                try:
+                    today = date.fromisoformat(as_of[:10])
+                except ValueError:
+                    pass
+            as_of_s = today.isoformat()
+            now = datetime.now()
+
+            closed = {"done", "closed", "cancelled", "completed"}
+            open_orders = [
+                o
+                for o in (self._data.get("orders") or [])
+                if (o.get("status") or "").strip().lower() not in closed
+            ]
+
+            finished_rows = [
+                r
+                for r in (self._data.get("shop_floor_finished") or [])
+                if r.get("status") == "confirmed"
+            ]
+            finished_by_product: dict[str, float] = {}
+            finished_today_good = 0.0
+            finished_today_out = 0.0
+            for f in finished_rows:
+                product = (f.get("product") or "").strip()
+                good = self._finished_yield_qty(f)
+                out_qty = float(f.get("confirmed_qty") or 0)
+                if product:
+                    finished_by_product[product] = finished_by_product.get(product, 0.0) + good
+                fd = (f.get("work_date") or "")[:10]
+                if fd == as_of_s:
+                    finished_today_good += good
+                    finished_today_out += out_qty
+
+            confirmed_reports = [
+                r for r in (self._data.get("shop_floor_reports") or []) if r.get("status") == "confirmed"
+            ]
+            # 订单 → 报工量/工时；产品 → 工序加权分子
+            order_hours: dict[str, float] = {}
+            order_std_minutes: dict[str, float] = {}
+            order_process_qty: dict[str, float] = {}
+            order_last_at: dict[str, str] = {}
+            product_std_minutes: dict[str, float] = {}
+            product_report_qty: dict[str, float] = {}
+            day_actual_hours: dict[str, float] = {}
+            day_std_hours: dict[str, float] = {}
+            today_labor = 0.0
+            today_rework = 0.0
+            defect_today = max(0.0, finished_today_out - finished_today_good)
+
+            for r in confirmed_reports:
+                wd = (r.get("work_date") or "")[:10]
+                hours = float(r.get("hours") or 0)
+                qty = float(r.get("qty") or 0)
+                proc = (r.get("process_name") or "").strip()
+                product = (r.get("product") or r.get("product_display") or "").strip()
+                wo_id = (r.get("work_order_id") or "").strip()
+                wo = self._wo_map().get(wo_id) if wo_id else {}
+                oid = (r.get("order_id") or (wo.get("order_id") if wo else "") or "").strip()
+                unit_m = float(std_map.get(proc) or 0)
+                std_m = unit_m * qty if unit_m > 0 and qty > 0 else 0.0
+                note = (r.get("note") or "") + (r.get("process_name") or "")
+                is_rework = "返工" in note or "返修" in note or (r.get("report_type") or "") in (
+                    "rework",
+                    "repair",
+                )
+
+                if wd:
+                    day_actual_hours[wd] = day_actual_hours.get(wd, 0.0) + hours
+                    day_std_hours[wd] = day_std_hours.get(wd, 0.0) + (std_m / 60.0)
+                if wd == as_of_s:
+                    today_labor += hours
+                    if is_rework:
+                        today_rework += qty
+
+                if oid:
+                    order_hours[oid] = order_hours.get(oid, 0.0) + hours
+                    order_std_minutes[oid] = order_std_minutes.get(oid, 0.0) + std_m
+                    order_process_qty[oid] = order_process_qty.get(oid, 0.0) + qty
+                    submitted = r.get("submitted_at") or wd or ""
+                    if submitted >= (order_last_at.get(oid) or ""):
+                        order_last_at[oid] = submitted
+
+                if product:
+                    product_std_minutes[product] = product_std_minutes.get(product, 0.0) + std_m
+                    product_report_qty[product] = product_report_qty.get(product, 0.0) + qty
+                    # 流水线：标准工作量按合格件数 × 单件标准；在按日桶上叠加修正
+                    # （离散已按工序 unit_minutes 计入 day_std；流水线另按成品合格补差在下面处理）
+            # 流水线日标准：合格产量 × cycle_minutes（按产品日成品）
+            finished_by_day_product: dict[tuple[str, str], float] = {}
+            for f in finished_rows:
+                product = (f.get("product") or "").strip()
+                fd = (f.get("work_date") or "")[:10]
+                if not product or not fd:
+                    continue
+                key = (fd, product)
+                finished_by_day_product[key] = finished_by_day_product.get(key, 0.0) + self._finished_yield_qty(f)
+
+            # 产品维度：订单聚合
+            product_buckets: dict[str, dict[str, Any]] = {}
+            delivery_risks: list[dict[str, Any]] = []
+            discrete_n = 0
+            line_n = 0
+            delay_risk_n = 0
+            near_order_n = 0
+            behind_order_n = 0
+            stalled_n = 0
+            delay_n = 0
+            order_rows: list[dict[str, Any]] = []
+
+            for order in open_orders:
+                oid = str(order.get("id") or "")
+                if not oid:
+                    continue
+                mode = self._production_mode_of(order)
+                if mode == "line":
+                    line_n += 1
+                else:
+                    discrete_n += 1
+                product = (order.get("product") or "").strip() or "未命名产品"
+                plan_raw = order.get("plan_qty")
+                if plan_raw in (None, ""):
+                    plan_raw = order.get("quantity")
+                plan_qty = float(plan_raw) if plan_raw not in (None, "") else None
+                due = (order.get("due_date") or "")[:10] or None
+                try:
+                    days_to_due = (date.fromisoformat(due) - today).days if due else None
+                except ValueError:
+                    days_to_due = None
+
+                done_qty = float(finished_by_product.get(product) or 0)
+                # 同产品多订单时按计划占比分摊成品；无计划则均分
+                # 先占位，第二遍再分摊；此处先记订单行
+                order_rows.append(
+                    {
+                        "order": order,
+                        "order_id": oid,
+                        "mode": mode,
+                        "product": product,
+                        "plan_qty": plan_qty,
+                        "days_to_due": days_to_due,
+                        "due_date": due,
+                    }
+                )
+
+            # 按产品分摊成品合格量到订单
+            by_product_orders: dict[str, list[dict[str, Any]]] = {}
+            for row in order_rows:
+                by_product_orders.setdefault(row["product"], []).append(row)
+
+            for product, rows in by_product_orders.items():
+                total_good = float(finished_by_product.get(product) or 0)
+                plan_sum = sum(float(r["plan_qty"] or 0) for r in rows if r["plan_qty"])
+                for r in rows:
+                    if plan_sum > 0 and r["plan_qty"]:
+                        r["done_qty"] = round(total_good * float(r["plan_qty"]) / plan_sum, 2)
+                    elif rows:
+                        r["done_qty"] = round(total_good / len(rows), 2)
+                    else:
+                        r["done_qty"] = 0.0
+
+            for r in order_rows:
+                oid = r["order_id"]
+                mode = r["mode"]
+                product = r["product"]
+                plan_qty = r["plan_qty"]
+                finished_qty = float(r.get("done_qty") or 0)
+                process_qty = float(order_process_qty.get(oid) or 0)
+                days_to_due = r["days_to_due"]
+                cycle_m = float(cycle_map.get(product) or 0)
+
+                # 经营进度统一合格口径：有成品确认用合格÷计划；暂无成品不拿工序加总冒充完成
+                done_qty = finished_qty
+                r["done_qty"] = done_qty
+                r["finished_qty"] = finished_qty
+                r["process_qty"] = process_qty
+                if plan_qty and plan_qty > 0 and finished_qty > 0:
+                    progress_pct = round(min(100.0, finished_qty / plan_qty * 100), 1)
+                else:
+                    progress_pct = None
+                _ = (cycle_m, mode)
+
+                last_at = order_last_at.get(oid)
+                last_dt = self._parse_report_dt(last_at)
+                silent_val = (
+                    round((now - last_dt).total_seconds() / 3600, 1) if last_dt else None
+                )
+                is_overdue = isinstance(days_to_due, int) and days_to_due < 0
+                is_near = isinstance(days_to_due, int) and 0 <= days_to_due <= near
+                # 进度落后：有进度且低于阈值，且已逾期或临期（避免计划初期误报）
+                is_behind = (
+                    progress_pct is not None
+                    and progress_pct < behind_pct
+                    and (is_overdue or is_near)
+                )
+                is_stalled = silent_val is not None and silent_val >= silent_h
+
+                if is_near:
+                    near_order_n += 1
+                if is_behind:
+                    behind_order_n += 1
+
+                risk_level = None
+                reason = None
+                days_delay = None
+                if is_overdue:
+                    risk_level = "high"
+                    days_delay = abs(int(days_to_due))
+                    reason = f"预计延期{days_delay}天" if days_delay else "已逾期"
+                    delay_risk_n += 1
+                    delay_n += 1
+                elif is_behind:
+                    risk_level = "watch"
+                    reason = "工序进度落后" if mode == "discrete" else "产量进度落后"
+                    delay_risk_n += 1
+                elif is_near and (progress_pct is None or progress_pct < 90):
+                    risk_level = "watch"
+                    reason = f"临期剩 {days_to_due} 天"
+                    delay_risk_n += 1
+
+                if is_stalled:
+                    stalled_n += 1
+                    if not risk_level:
+                        risk_level = "watch"
+                        reason = f"订单停滞（静默 {silent_val:g}h）"
+
+                if risk_level:
+                    delivery_risks.append(
+                        {
+                            "level": risk_level,
+                            "order_id": oid,
+                            "order_code": r["order"].get("code"),
+                            "order_name": r["order"].get("name"),
+                            "product_name": product,
+                            "production_mode": mode,
+                            "reason": reason,
+                            "days_delay": days_delay,
+                            "days_to_due": days_to_due,
+                            "progress_pct": progress_pct,
+                        }
+                    )
+
+                pb = product_buckets.setdefault(
+                    f"{product}|{mode}",
+                    {
+                        "product_id": product,
+                        "product_name": product,
+                        "production_mode": mode,
+                        "plan_qty": 0.0,
+                        "done_qty": 0.0,
+                        "order_count": 0,
+                        "_progress_weight": 0.0,
+                        "_progress_sum": 0.0,
+                    },
+                )
+                pb["order_count"] += 1
+                if plan_qty:
+                    pb["plan_qty"] += float(plan_qty)
+                pb["done_qty"] += done_qty
+                if progress_pct is not None and plan_qty:
+                    pb["_progress_weight"] += float(plan_qty)
+                    pb["_progress_sum"] += progress_pct * float(plan_qty)
+
+                r["progress_pct"] = progress_pct
+                r["risk_level"] = risk_level
+                r["silent_hours"] = silent_val
+
+            products_out: list[dict[str, Any]] = []
+            for pb in product_buckets.values():
+                plan = float(pb["plan_qty"] or 0)
+                done = float(pb["done_qty"] or 0)
+                if pb["_progress_weight"] > 0:
+                    pct = round(pb["_progress_sum"] / pb["_progress_weight"], 1)
+                elif plan > 0:
+                    pct = round(min(100.0, done / plan * 100), 1)
+                else:
+                    pct = None
+                products_out.append(
+                    {
+                        "product_id": pb["product_id"],
+                        "product_name": pb["product_name"],
+                        "production_mode": pb["production_mode"],
+                        "plan_qty": round(plan, 2) if plan else 0,
+                        "done_qty": round(done, 2),
+                        "progress_pct": pct,
+                        "order_count": pb["order_count"],
+                    }
+                )
+            products_out.sort(key=lambda x: (-(x.get("plan_qty") or 0), x.get("product_name") or ""))
+
+            delivery_risks.sort(
+                key=lambda x: (
+                    0 if x.get("level") == "high" else 1,
+                    -(x.get("days_delay") or 0),
+                    x.get("days_to_due") if isinstance(x.get("days_to_due"), int) else 9999,
+                )
+            )
+
+            # 流水线：把成品×cycle 并入日标准（避免只用工序报工标准）
+            line_products = {
+                (o.get("product") or "").strip()
+                for o in open_orders
+                if self._production_mode_of(o) == "line"
+            }
+            # 也覆盖已完工但有成品记录的线束产品
+            for (fd, product), good in finished_by_day_product.items():
+                cycle_m = float(cycle_map.get(product) or 0)
+                if cycle_m <= 0 and product not in line_products and "线束" not in product:
+                    continue
+                if cycle_m <= 0:
+                    continue
+                # 若该日该产品已有工序标准，取较大者避免重复偏低；简化：叠加 line 标准
+                add_h = good * cycle_m / 60.0
+                day_std_hours[fd] = day_std_hours.get(fd, 0.0) + add_h
+
+            # 效率趋势
+            points: list[dict[str, Any]] = []
+            if gran == "day":
+                for i in range(6, -1, -1):
+                    d = (today - timedelta(days=i)).isoformat()
+                    std_h = round(day_std_hours.get(d, 0.0), 2)
+                    act_h = round(day_actual_hours.get(d, 0.0), 2)
+                    eff = round(std_h / act_h * 100, 1) if act_h > 0 else None
+                    points.append(
+                        {
+                            "bucket": d,
+                            "label": f"{d[5:7]}/{d[8:10]}",
+                            "standard_hours": std_h,
+                            "actual_hours": act_h,
+                            "efficiency_pct": eff,
+                        }
+                    )
+            elif gran == "week":
+                for w in range(3, -1, -1):
+                    end = today - timedelta(days=w * 7)
+                    start = end - timedelta(days=6)
+                    std_h = act_h = 0.0
+                    cur = start
+                    while cur <= end:
+                        key = cur.isoformat()
+                        std_h += day_std_hours.get(key, 0.0)
+                        act_h += day_actual_hours.get(key, 0.0)
+                        cur += timedelta(days=1)
+                    points.append(
+                        {
+                            "bucket": end.isoformat(),
+                            "label": f"{start.isoformat()[5:]}~{end.isoformat()[5:]}",
+                            "standard_hours": round(std_h, 2),
+                            "actual_hours": round(act_h, 2),
+                            "efficiency_pct": round(std_h / act_h * 100, 1) if act_h > 0 else None,
+                        }
+                    )
+            else:
+                for m in range(5, -1, -1):
+                    y = today.year
+                    mo = today.month - m
+                    while mo <= 0:
+                        mo += 12
+                        y -= 1
+                    prefix = f"{y:04d}-{mo:02d}"
+                    std_h = sum(v for k, v in day_std_hours.items() if k.startswith(prefix))
+                    act_h = sum(v for k, v in day_actual_hours.items() if k.startswith(prefix))
+                    points.append(
+                        {
+                            "bucket": prefix,
+                            "label": prefix,
+                            "standard_hours": round(std_h, 2),
+                            "actual_hours": round(act_h, 2),
+                            "efficiency_pct": round(std_h / act_h * 100, 1) if act_h > 0 else None,
+                        }
+                    )
+
+            # 效率下降：最近 3 日均值 < 前 3 日均值 × 0.85
+            eff_drop = 0
+            day_effs = [
+                p["efficiency_pct"]
+                for p in points
+                if gran == "day" and p.get("efficiency_pct") is not None
+            ]
+            if len(day_effs) >= 6:
+                recent = sum(day_effs[-3:]) / 3
+                prev = sum(day_effs[-6:-3]) / 3
+                if prev > 0 and recent < prev * 0.85:
+                    eff_drop = 1
+
+            pass_rate = None
+            if finished_today_out > 0:
+                pass_rate = round(finished_today_good / finished_today_out * 100, 1)
+            elif finished_today_good > 0:
+                pass_rate = 100.0
+
+            behind_pct_kpi = (
+                round(behind_order_n / len(open_orders) * 100, 1) if open_orders else 0.0
+            )
+            return {
+                "as_of": as_of_s,
+                "kpi": {
+                    "in_progress_orders": len(open_orders),
+                    "delay_risk_orders": delay_risk_n,
+                    "near_orders": near_order_n,
+                    "behind_orders": behind_order_n,
+                    "behind_order_pct": behind_pct_kpi,
+                    # 兼容旧字段（多产品混算，前端不再作主 KPI）
+                    "today_good_qty": round(finished_today_good, 2),
+                    "today_labor_hours": round(today_labor, 2),
+                },
+                "products": products_out,
+                "mode_distribution": {
+                    "discrete_orders": discrete_n,
+                    "line_orders": line_n,
+                },
+                "delivery_risks": delivery_risks[:12],
+                "efficiency_trend": {"granularity": gran, "points": points},
+                "quality": {
+                    "pass_rate": pass_rate,
+                    "defect_qty": round(defect_today, 2),
+                    "rework_qty": round(today_rework, 2),
+                },
+                "exceptions": {
+                    "order_stalled": stalled_n,
+                    "order_delay": delay_n,
+                    "equipment_abnormal": None,
+                    "efficiency_drop": eff_drop,
+                },
+                "config": {
+                    "near_days": near,
+                    "silent_hours": silent_h,
+                    "progress_behind_pct": behind_pct,
+                },
+            }
+
+    def shop_floor_exec_orders(
+        self,
+        *,
+        product_id: str | None = None,
+        production_mode: str | None = None,
+        risk_only: bool = False,
+        near_days: int = 3,
+        silent_hours: float = 8,
+        progress_behind_pct: float = 70,
+        process_std_minutes: dict[str, float] | None = None,
+        product_cycle_minutes: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
+        """经营驾驶舱钻取：产品/模式下的订单列表。"""
+        overview = self.shop_floor_exec_cockpit(
+            near_days=near_days,
+            silent_hours=silent_hours,
+            progress_behind_pct=progress_behind_pct,
+            process_std_minutes=process_std_minutes,
+            product_cycle_minutes=product_cycle_minutes,
+        )
+        # 复用同一套规则生成全量订单行
+        with self._lock:
+            self._ensure_shop_floor_finished_unlocked()
+            today = date.fromisoformat(overview["as_of"])
+            closed = {"done", "closed", "cancelled", "completed"}
+            finished_by_product: dict[str, float] = {}
+            for f in self._data.get("shop_floor_finished") or []:
+                if f.get("status") != "confirmed":
+                    continue
+                product = (f.get("product") or "").strip()
+                if product:
+                    finished_by_product[product] = finished_by_product.get(product, 0.0) + self._finished_yield_qty(
+                        f
+                    )
+
+            std_map = {
+                str(k).strip(): float(v)
+                for k, v in (process_std_minutes or {}).items()
+                if k and float(v or 0) > 0
+            }
+            cycle_map = {
+                str(k).strip(): float(v)
+                for k, v in (product_cycle_minutes or {}).items()
+                if k and float(v or 0) > 0
+            }
+            near = max(0, min(int(near_days or 3), 14))
+            silent_h = max(1.0, float(silent_hours or 8))
+            behind_pct = max(0.0, min(100.0, float(progress_behind_pct or 70)))
+            now = datetime.now()
+
+            order_std: dict[str, float] = {}
+            order_process_qty: dict[str, float] = {}
+            order_last: dict[str, str] = {}
+            for r in self._data.get("shop_floor_reports") or []:
+                if r.get("status") != "confirmed":
+                    continue
+                wo_id = (r.get("work_order_id") or "").strip()
+                wo = self._wo_map().get(wo_id) if wo_id else {}
+                oid = (r.get("order_id") or (wo.get("order_id") if wo else "") or "").strip()
+                if not oid:
+                    continue
+                proc = (r.get("process_name") or "").strip()
+                qty = float(r.get("qty") or 0)
+                unit_m = float(std_map.get(proc) or 0)
+                order_std[oid] = order_std.get(oid, 0.0) + unit_m * qty
+                order_process_qty[oid] = order_process_qty.get(oid, 0.0) + qty
+                submitted = r.get("submitted_at") or r.get("work_date") or ""
+                if submitted >= (order_last.get(oid) or ""):
+                    order_last[oid] = submitted
+
+            open_orders = [
+                o
+                for o in (self._data.get("orders") or [])
+                if (o.get("status") or "").strip().lower() not in closed
+            ]
+            # 分摊成品
+            by_prod: dict[str, list[dict]] = {}
+            for o in open_orders:
+                by_prod.setdefault((o.get("product") or "").strip() or "未命名产品", []).append(o)
+            done_by_oid: dict[str, float] = {}
+            for product, olist in by_prod.items():
+                total = float(finished_by_product.get(product) or 0)
+                plan_sum = 0.0
+                for o in olist:
+                    pq = o.get("plan_qty")
+                    if pq not in (None, ""):
+                        plan_sum += float(pq)
+                for o in olist:
+                    oid = str(o.get("id") or "")
+                    pq = o.get("plan_qty")
+                    if plan_sum > 0 and pq not in (None, ""):
+                        done_by_oid[oid] = round(total * float(pq) / plan_sum, 2)
+                    else:
+                        done_by_oid[oid] = round(total / max(len(olist), 1), 2)
+
+            mode_filter = (production_mode or "").strip().lower() or None
+            if mode_filter in ("flow", "assembly_line", "流水线"):
+                mode_filter = "line"
+            if mode_filter in ("process", "离散"):
+                mode_filter = "discrete"
+            product_filter = (product_id or "").strip() or None
+
+            items: list[dict[str, Any]] = []
+            risk_ids = {d["order_id"] for d in overview.get("delivery_risks") or []}
+            risk_map = {d["order_id"]: d for d in overview.get("delivery_risks") or []}
+
+            for o in open_orders:
+                oid = str(o.get("id") or "")
+                mode = self._production_mode_of(o)
+                product = (o.get("product") or "").strip() or "未命名产品"
+                if product_filter and product != product_filter:
+                    continue
+                if mode_filter and mode != mode_filter:
+                    continue
+                if risk_only and oid not in risk_ids:
+                    continue
+
+                plan_raw = o.get("plan_qty")
+                plan_qty = float(plan_raw) if plan_raw not in (None, "") else None
+                finished_qty = float(done_by_oid.get(oid) or 0)
+                process_qty = float(order_process_qty.get(oid) or 0)
+                due = (o.get("due_date") or "")[:10] or None
+                try:
+                    days_to_due = (date.fromisoformat(due) - today).days if due else None
+                except ValueError:
+                    days_to_due = None
+                done_qty = finished_qty
+                if plan_qty and plan_qty > 0 and finished_qty > 0:
+                    progress_pct = round(min(100.0, finished_qty / plan_qty * 100), 1)
+                else:
+                    progress_pct = None
+
+                risk = risk_map.get(oid) or {}
+                if risk.get("progress_pct") is not None:
+                    progress_pct = risk.get("progress_pct")
+                if risk.get("level") and done_qty == finished_qty and risk.get("progress_pct") is not None:
+                    # 概览已算进度时，已完成与之对齐
+                    pass
+                last_dt = self._parse_report_dt(order_last.get(oid))
+                silent_val = (
+                    round((now - last_dt).total_seconds() / 3600, 1) if last_dt else None
+                )
+                items.append(
+                    {
+                        "order_id": oid,
+                        "order_code": o.get("code"),
+                        "order_name": o.get("name"),
+                        "product_id": product,
+                        "product_name": product,
+                        "production_mode": mode,
+                        "production_mode_label": "流水线生产" if mode == "line" else "离散工序生产",
+                        "plan_qty": plan_qty,
+                        "done_qty": done_qty,
+                        "progress_pct": progress_pct,
+                        "due_date": due,
+                        "days_to_due": days_to_due,
+                        "risk_level": risk.get("level"),
+                        "risk_reason": risk.get("reason"),
+                        "silent_hours": silent_val,
+                        "detail_scope": "order",
+                        "detail_path": (
+                            f"/production-progress/analysis?focus=order&id={oid}"
+                            if mode == "discrete"
+                            else f"/production-progress/daily?product={product}"
+                        ),
+                    }
+                )
+
+            items.sort(
+                key=lambda x: (
+                    0 if x.get("risk_level") == "high" else 1 if x.get("risk_level") == "watch" else 2,
+                    x.get("days_to_due") if isinstance(x.get("days_to_due"), int) else 9999,
+                    x.get("order_code") or "",
+                )
+            )
+            return {"as_of": overview["as_of"], "items": items, "total": len(items)}
+
+    def _ensure_exec_demo_line_order_unlocked(self) -> None:
+        """演示：若无流水线订单则补一条线束订单（幂等）。"""
+        orders = self._data.setdefault("orders", [])
+        if any(self._production_mode_of(o) == "line" for o in orders):
+            return
+        today = _planning_today()
+        orders.append(
+            {
+                "id": "ord-line-demo",
+                "code": "DD-LINE-001",
+                "name": "线束总成供货",
+                "source_type": "customer",
+                "customer_name": "线束客户",
+                "product": "线束产品",
+                "production_mode": "line",
+                "due_date": (today + timedelta(days=4)).isoformat(),
+                "plan_qty": 80,
+                "status": "producing",
+            }
+        )
+        self._persist_unlocked()
+
+    def shop_floor_manage_cockpit(
+        self,
+        *,
+        as_of: str | None = None,
+        silent_hours: float = 8,
+        near_days: int = 3,
+        process_std_minutes: dict[str, float] | None = None,
+        product_cycle_minutes: dict[str, float] | None = None,
+    ) -> dict[str, Any]:
+        """生产管理驾驶舱 v1.1：运行指标 + 分产品 + 订单双进度 + 过程双模式 + 异常分组。"""
+        silent_h = max(1.0, float(silent_hours or 8))
+        near = max(0, min(int(near_days or 3), 14))
+        std_map = {
+            str(k).strip(): float(v)
+            for k, v in (process_std_minutes or {}).items()
+            if k and float(v or 0) > 0
+        }
+        cycle_map = {
+            str(k).strip(): float(v)
+            for k, v in (product_cycle_minutes or {}).items()
+            if k and float(v or 0) > 0
+        }
+        status_label_map = {
+            "producing": "生产中",
+            "in_progress": "生产中",
+            "open": "打开",
+            "released": "已下达",
+            "pending": "待开工",
+            "paused": "暂停",
+            "done": "完成",
+            "closed": "关闭",
+            "cancelled": "取消",
+            "completed": "完成",
+        }
+
+        with self._lock:
+            self._ensure_shop_floor_reports_unlocked()
+            self._ensure_shop_floor_finished_unlocked()
+            self._ensure_equipments_shape_unlocked()
+            self._ensure_exec_demo_line_order_unlocked()
+            today = _planning_today()
+            if as_of:
+                try:
+                    today = date.fromisoformat(as_of[:10])
+                except ValueError:
+                    pass
+            as_of_s = today.isoformat()
+            now = datetime.now()
+            closed = {"done", "closed", "cancelled", "completed"}
+            open_orders = [
+                o
+                for o in (self._data.get("orders") or [])
+                if (o.get("status") or "").strip().lower() not in closed
+            ]
+
+            # —— 成品累计 / 今日 ——
+            finished_by_product: dict[str, float] = {}
+            finished_good_by_product_today: dict[str, float] = {}
+            finished_out_by_product_today: dict[str, float] = {}
+            finished_today_out = 0.0
+            finished_today_good = 0.0
+            quality_items: list[dict[str, Any]] = []
+            for f in self._data.get("shop_floor_finished") or []:
+                if f.get("status") != "confirmed":
+                    continue
+                product = (f.get("product") or "").strip()
+                out_qty = float(f.get("confirmed_qty") or 0)
+                good = self._finished_yield_qty(f)
+                if product:
+                    finished_by_product[product] = finished_by_product.get(product, 0.0) + good
+                fd = (f.get("work_date") or "")[:10]
+                if fd == as_of_s:
+                    finished_today_out += out_qty
+                    finished_today_good += good
+                    if product:
+                        finished_good_by_product_today[product] = (
+                            finished_good_by_product_today.get(product, 0.0) + good
+                        )
+                        finished_out_by_product_today[product] = (
+                            finished_out_by_product_today.get(product, 0.0) + out_qty
+                        )
+                    defect = max(0.0, out_qty - good)
+                    if defect > 0 and product:
+                        quality_items.append(
+                            {
+                                "type": "quality_abnormal",
+                                "level": "medium",
+                                "title": "质检不合格",
+                                "object_label": product,
+                                "hint": f"不良 {round(defect, 2)} · 产出 {round(out_qty, 2)}",
+                                "product_name": product,
+                                "link": "/production-progress/daily",
+                            }
+                        )
+
+            all_reports = list(self._data.get("shop_floor_reports") or [])
+            confirmed = [r for r in all_reports if r.get("status") == "confirmed"]
+            pending_reports = [r for r in all_reports if r.get("status") == "pending"]
+            today_reports = [r for r in confirmed if (r.get("work_date") or "")[:10] == as_of_s]
+
+            person_hours: dict[str, float] = {}
+            product_report_qty_today: dict[str, float] = {}
+            product_hours_today: dict[str, float] = {}
+            process_qty_today: dict[str, float] = {}
+            process_std_hours_today: dict[str, float] = {}
+            process_last: dict[str, str] = {}
+            process_qty_hist: dict[str, float] = {}
+            resource_hours: dict[str, float] = {}
+            resource_report_qty: dict[str, float] = {}
+            resource_products: dict[str, set[str]] = {}
+            order_last: dict[str, str] = {}
+            order_std_minutes: dict[str, float] = {}
+            order_process_qty: dict[str, float] = {}
+            order_hours: dict[str, float] = {}
+            equipment_active_keys: set[str] = set()
+
+            for r in confirmed:
+                oid = (r.get("order_id") or "").strip()
+                wo = self._wo_map().get((r.get("work_order_id") or "").strip()) or {}
+                if not oid:
+                    oid = (wo.get("order_id") or "").strip()
+                submitted = r.get("submitted_at") or r.get("work_date") or ""
+                if oid and submitted >= (order_last.get(oid) or ""):
+                    order_last[oid] = submitted
+                proc = (r.get("process_name") or "").strip() or "未命名工序"
+                if submitted >= (process_last.get(proc) or ""):
+                    process_last[proc] = submitted
+                process_qty_hist[proc] = process_qty_hist.get(proc, 0.0) + float(r.get("qty") or 0)
+
+                qty = float(r.get("qty") or 0)
+                hours = float(r.get("hours") or 0)
+                unit_m = float(std_map.get(proc) or 0)
+                std_m = unit_m * qty if unit_m > 0 and qty > 0 else 0.0
+                if oid:
+                    order_std_minutes[oid] = order_std_minutes.get(oid, 0.0) + std_m
+                    order_process_qty[oid] = order_process_qty.get(oid, 0.0) + qty
+                    order_hours[oid] = order_hours.get(oid, 0.0) + hours
+
+            for r in today_reports:
+                pid = (r.get("person_id") or "").strip()
+                hours = float(r.get("hours") or 0)
+                qty = float(r.get("qty") or 0)
+                proc = (r.get("process_name") or "").strip() or "未命名工序"
+                product = (r.get("product") or r.get("product_display") or "").strip()
+                if not product:
+                    wo = self._wo_map().get((r.get("work_order_id") or "").strip()) or {}
+                    product = (wo.get("product") or "").strip()
+                if pid:
+                    person_hours[pid] = person_hours.get(pid, 0.0) + hours
+                process_qty_today[proc] = process_qty_today.get(proc, 0.0) + qty
+                unit_m = float(std_map.get(proc) or 0)
+                if unit_m > 0 and qty > 0:
+                    process_std_hours_today[proc] = process_std_hours_today.get(proc, 0.0) + (
+                        unit_m * qty / 60.0
+                    )
+                if product:
+                    product_report_qty_today[product] = product_report_qty_today.get(product, 0.0) + qty
+                    product_hours_today[product] = product_hours_today.get(product, 0.0) + hours
+                person = self._person_map().get(pid) or {}
+                wo = self._wo_map().get((r.get("work_order_id") or "").strip()) or {}
+                rid = (person.get("resource_id") or wo.get("resource_id") or "").strip()
+                if rid:
+                    resource_hours[rid] = resource_hours.get(rid, 0.0) + hours
+                    resource_report_qty[rid] = resource_report_qty.get(rid, 0.0) + qty
+                    if product:
+                        resource_products.setdefault(rid, set()).add(product)
+                eq = (r.get("equipment_id") or r.get("equipment_name") or "").strip()
+                if eq:
+                    equipment_active_keys.add(eq)
+
+            # —— 产品表 ——
+            product_names = set(product_report_qty_today) | set(finished_good_by_product_today)
+            for o in open_orders:
+                product_names.add((o.get("product") or "").strip() or "未命名产品")
+            products_out: list[dict[str, Any]] = []
+            for pname in sorted(product_names):
+                has_finished_today = pname in finished_out_by_product_today
+                products_out.append(
+                    {
+                        "product_name": pname,
+                        "today_report_qty": round(product_report_qty_today.get(pname, 0.0), 2),
+                        "today_good_qty": (
+                            round(finished_good_by_product_today.get(pname, 0.0), 2)
+                            if has_finished_today
+                            else None
+                        ),
+                        "has_finished_today": has_finished_today,
+                        "today_labor_hours": round(product_hours_today.get(pname, 0.0), 2),
+                    }
+                )
+            products_out.sort(
+                key=lambda x: (-float(x.get("today_report_qty") or 0), x.get("product_name") or "")
+            )
+
+            # —— 订单：成品分摊 + 双进度 ——
+            by_prod_orders: dict[str, list[dict]] = {}
+            for o in open_orders:
+                by_prod_orders.setdefault(
+                    (o.get("product") or "").strip() or "未命名产品", []
+                ).append(o)
+            done_by_oid: dict[str, float] = {}
+            for product, olist in by_prod_orders.items():
+                total = float(finished_by_product.get(product) or 0)
+                plan_sum = sum(
+                    float(o.get("plan_qty") or 0)
+                    for o in olist
+                    if o.get("plan_qty") not in (None, "")
+                )
+                for o in olist:
+                    oid = str(o.get("id") or "")
+                    pq = o.get("plan_qty")
+                    if plan_sum > 0 and pq not in (None, ""):
+                        done_by_oid[oid] = round(total * float(pq) / plan_sum, 2)
+                    else:
+                        done_by_oid[oid] = round(total / max(len(olist), 1), 2)
+
+            stalled_items: list[dict[str, Any]] = []
+            order_rows: list[dict[str, Any]] = []
+            for o in open_orders:
+                oid = str(o.get("id") or "")
+                mode = self._production_mode_of(o)
+                product = (o.get("product") or "").strip() or "未命名产品"
+                plan_qty = float(o["plan_qty"]) if o.get("plan_qty") not in (None, "") else None
+                finished_good = float(done_by_oid.get(oid) or 0)
+                has_finished = finished_good > 0 or product in finished_by_product
+                finished_progress_pct = (
+                    round(min(100.0, finished_good / plan_qty * 100), 1)
+                    if plan_qty and plan_qty > 0 and finished_good > 0
+                    else None
+                )
+                cycle_m = float(cycle_map.get(product) or 0)
+                std_done = float(order_std_minutes.get(oid) or 0)
+                process_progress_pct = None
+                if plan_qty and plan_qty > 0 and cycle_m > 0 and std_done > 0:
+                    process_progress_pct = round(
+                        min(100.0, std_done / (plan_qty * cycle_m) * 100), 1
+                    )
+                elif plan_qty and plan_qty > 0 and float(order_process_qty.get(oid) or 0) > 0:
+                    # 无单件标准时不拿报工件数冒充成品完成率；仅给弱提示进度
+                    process_progress_pct = None
+
+                status_raw = (o.get("status") or "").strip().lower() or "open"
+                due = (o.get("due_date") or "")[:10] or None
+                try:
+                    days_to_due = (date.fromisoformat(due) - today).days if due else None
+                except ValueError:
+                    days_to_due = None
+                last_dt = self._parse_report_dt(order_last.get(oid))
+                silent_val = (
+                    round((now - last_dt).total_seconds() / 3600, 1) if last_dt else None
+                )
+                if silent_val is not None and silent_val >= silent_h:
+                    stalled_items.append(
+                        {
+                            "type": "order_stalled",
+                            "level": "high",
+                            "title": "订单生产停滞",
+                            "object_label": f"{o.get('code') or oid} · {product}",
+                            "hint": f"静默 {silent_val:g}h",
+                            "order_id": oid,
+                            "production_mode": mode,
+                        }
+                    )
+                order_rows.append(
+                    {
+                        "order_id": oid,
+                        "order_code": o.get("code"),
+                        "order_name": o.get("name"),
+                        "product_name": product,
+                        "status": status_raw,
+                        "status_label": status_label_map.get(status_raw, status_raw or "生产中"),
+                        "production_mode": mode,
+                        "production_mode_label": "流水线" if mode == "line" else "离散",
+                        "plan_qty": plan_qty,
+                        "finished_good_qty": round(finished_good, 2) if has_finished else 0.0,
+                        "finished_progress_pct": finished_progress_pct,
+                        "process_progress_pct": process_progress_pct,
+                        "process_qty": round(float(order_process_qty.get(oid) or 0), 2),
+                        "labor_hours": round(float(order_hours.get(oid) or 0), 2),
+                        "due_date": due,
+                        "days_to_due": days_to_due,
+                        "silent_hours": silent_val,
+                        "near_due": isinstance(days_to_due, int) and 0 <= days_to_due <= near,
+                    }
+                )
+
+            order_rows.sort(
+                key=lambda x: (
+                    0 if x.get("finished_progress_pct") is None else 1,
+                    x.get("finished_progress_pct")
+                    if x.get("finished_progress_pct") is not None
+                    else (x.get("process_progress_pct") if x.get("process_progress_pct") is not None else 999),
+                    x.get("order_code") or "",
+                )
+            )
+
+            # —— 离散工序（今日）——
+            discrete_processes: list[dict[str, Any]] = []
+            has_discrete = any(self._production_mode_of(o) == "discrete" for o in open_orders)
+            if has_discrete:
+                for name, qty in sorted(process_qty_today.items(), key=lambda x: -x[1]):
+                    discrete_processes.append(
+                        {
+                            "process_name": name,
+                            "today_qty": round(qty, 2),
+                            "standard_hours": round(process_std_hours_today.get(name, 0.0), 2)
+                            if name in process_std_hours_today
+                            else None,
+                        }
+                    )
+
+            process_silent_items: list[dict[str, Any]] = []
+            for proc, last_s in process_last.items():
+                if process_qty_today.get(proc, 0) > 0:
+                    continue
+                if process_qty_hist.get(proc, 0) <= 0:
+                    continue
+                last_dt = self._parse_report_dt(last_s)
+                if not last_dt:
+                    continue
+                silent_val = round((now - last_dt).total_seconds() / 3600, 1)
+                if silent_val >= silent_h:
+                    process_silent_items.append(
+                        {
+                            "type": "process_silent",
+                            "level": "medium",
+                            "title": "工序长时间未报工",
+                            "object_label": proc,
+                            "hint": f"静默 {silent_val:g}h",
+                            "link": "/production-progress/daily",
+                        }
+                    )
+            process_silent_items = process_silent_items[:8]
+
+            # —— 流水线（班组代理）——
+            line_products = {
+                (o.get("product") or "").strip()
+                for o in open_orders
+                if self._production_mode_of(o) == "line"
+            }
+            res_map = self._resource_map()
+            lines_out: list[dict[str, Any]] = []
+            for rid, hours in sorted(resource_hours.items(), key=lambda x: -x[1]):
+                # 仅展示与流水线产品相关的班组，或今日有报工的班组（有线模式订单时）
+                prods = resource_products.get(rid) or set()
+                if line_products and prods and not (prods & line_products):
+                    continue
+                if line_products and not prods:
+                    # 班组无产品标注时，在有线模式订单的前提下仍展示
+                    pass
+                elif not line_products:
+                    continue
+                res = res_map.get(rid) or {}
+                linked = sorted(prods & line_products) if line_products else sorted(prods)
+                main_product = " / ".join(linked) if linked else (
+                    " / ".join(sorted(line_products)) if line_products else "—"
+                )
+                if linked:
+                    good_today = round(
+                        sum(finished_good_by_product_today.get(p, 0.0) for p in linked), 2
+                    )
+                    out_today = round(
+                        sum(finished_out_by_product_today.get(p, 0.0) for p in linked), 2
+                    )
+                elif len(line_products) == 1:
+                    only = next(iter(line_products))
+                    good_today = round(finished_good_by_product_today.get(only, 0.0), 2)
+                    out_today = round(finished_out_by_product_today.get(only, 0.0), 2)
+                    main_product = only
+                else:
+                    good_today = round(resource_report_qty.get(rid, 0.0), 2)
+                    out_today = good_today
+                lines_out.append(
+                    {
+                        "line_id": rid,
+                        "line_name": res.get("name") or rid,
+                        "product_name": main_product,
+                        "cycle_count": None,  # 圈数待采集
+                        "today_good_qty": good_today,
+                        "today_defect_qty": round(max(0.0, out_today - good_today), 2)
+                        if linked or len(line_products) == 1
+                        else None,
+                        "today_hours": round(hours, 2),
+                    }
+                )
+            if not lines_out and line_products:
+                for p in sorted(line_products):
+                    out_p = float(finished_out_by_product_today.get(p, 0.0))
+                    good_p = float(finished_good_by_product_today.get(p, 0.0))
+                    lines_out.append(
+                        {
+                            "line_id": f"product:{p}",
+                            "line_name": p,
+                            "product_name": p,
+                            "cycle_count": None,
+                            "today_good_qty": round(good_p, 2),
+                            "today_defect_qty": round(max(0.0, out_p - good_p), 2)
+                            if p in finished_out_by_product_today
+                            else None,
+                            "today_hours": None,
+                        }
+                    )
+
+            if (
+                finished_today_out > 0
+                and finished_today_good / finished_today_out < 0.95
+                and not quality_items
+            ):
+                quality_items.append(
+                    {
+                        "type": "quality_abnormal",
+                        "level": "medium",
+                        "title": "质检不合格",
+                        "object_label": f"今日合格率 {round(finished_today_good / finished_today_out * 100, 1)}%",
+                        "hint": f"不良 {round(finished_today_out - finished_today_good, 2)}",
+                        "link": "/production-progress/daily",
+                    }
+                )
+
+            pending_n = len(pending_reports)
+            reported_n = len(person_hours)
+            labor_hours = round(sum(person_hours.values()), 2)
+            equipments = [
+                e
+                for e in (self._data.get("equipments") or [])
+                if (e.get("status") or "active") != "disabled"
+            ]
+            eq_total = len(equipments)
+            # 有生产记录：报工里出现的设备 id/名 与主数据匹配
+            eq_ids = {str(e.get("id") or "") for e in equipments}
+            eq_names = {(e.get("name") or "").strip() for e in equipments if e.get("name")}
+            matched_active = 0
+            for key in equipment_active_keys:
+                if key in eq_ids or key in eq_names:
+                    matched_active += 1
+            if matched_active == 0 and equipment_active_keys:
+                matched_active = len(equipment_active_keys)
+            eq_idle = max(0, eq_total - matched_active) if eq_total else 0
+
+            exception_groups = [
+                {
+                    "level": "high",
+                    "type": "order_stalled",
+                    "title": "订单生产停滞",
+                    "count": len(stalled_items),
+                    "items": stalled_items[:10],
+                },
+                {
+                    "level": "medium",
+                    "type": "process_silent",
+                    "title": "工序长时间未报工",
+                    "count": len(process_silent_items),
+                    "items": process_silent_items[:10],
+                },
+                {
+                    "level": "medium",
+                    "type": "quality_abnormal",
+                    "title": "质检不合格",
+                    "count": len(quality_items),
+                    "items": quality_items[:10],
+                },
+                {
+                    "level": "pending",
+                    "type": "report_pending",
+                    "title": "报工待审核",
+                    "count": pending_n,
+                    "items": [],
+                    "link": "/production-progress/daily",
+                },
+            ]
+
+            filter_products = sorted(
+                {
+                    (o.get("product") or "").strip() or "未命名产品"
+                    for o in open_orders
+                }
+            )
+            filter_statuses = sorted({(r.get("status") or "open") for r in order_rows})
+
+            return {
+                "as_of": as_of_s,
+                "kpi": {
+                    "open_orders": len(open_orders),
+                    "today_report_persons": reported_n,
+                    "today_report_count": len(today_reports),
+                    "today_labor_hours": labor_hours,
+                },
+                "products": products_out,
+                "orders": order_rows,
+                "discrete_processes": discrete_processes[:20],
+                "lines": lines_out,
+                "workforce": {
+                    "today_report_persons": reported_n,
+                    "today_labor_hours": labor_hours,
+                    "equipment_total": eq_total,
+                    "equipment_active": matched_active if eq_total else len(equipment_active_keys),
+                    "equipment_idle": eq_idle if eq_total else 0,
+                    "equipment_note": "无生产记录不等于设备故障",
+                },
+                "exception_groups": exception_groups,
+                "filters": {
+                    "products": filter_products,
+                    "statuses": filter_statuses,
+                    "modes": ["discrete", "line"],
+                },
+                "config": {"silent_hours": silent_h, "near_days": near},
+            }
+
+    def shop_floor_manage_line_detail(self, line_id: str, *, as_of: str | None = None) -> dict[str, Any]:
+        """产线/班组人机详情（v1 line_id=resource_id）。"""
+        rid = (line_id or "").strip()
+        if not rid:
+            raise ValidationException("请指定产线/班组 id")
+        with self._lock:
+            self._ensure_shop_floor_reports_unlocked()
+            today = _planning_today()
+            if as_of:
+                try:
+                    today = date.fromisoformat(as_of[:10])
+                except ValueError:
+                    pass
+            as_of_s = today.isoformat()
+            res = self._resource_map().get(rid) or {}
+            if not res and not rid.startswith("product:"):
+                raise NotFoundException("班组/产线不存在")
+            name = res.get("name") or rid.replace("product:", "")
+            persons = [
+                p
+                for p in (self._data.get("persons") or [])
+                if (p.get("resource_id") or "") == rid and (p.get("status") or "active") != "disabled"
+            ]
+            confirmed = [
+                r
+                for r in (self._data.get("shop_floor_reports") or [])
+                if r.get("status") == "confirmed" and (r.get("work_date") or "")[:10] == as_of_s
+            ]
+            person_ids = {str(p.get("id")) for p in persons if p.get("id")}
+            rows = []
+            eq_hours: dict[str, float] = {}
+            for r in confirmed:
+                pid = (r.get("person_id") or "").strip()
+                if rid.startswith("product:"):
+                    prod = rid.split(":", 1)[1]
+                    if (r.get("product") or r.get("product_display") or "").strip() != prod:
+                        continue
+                elif pid not in person_ids:
+                    # 也接受报工里能解析到该班组的
+                    person = self._person_map().get(pid) or {}
+                    if (person.get("resource_id") or "") != rid:
+                        continue
+                hours = float(r.get("hours") or 0)
+                rows.append(
+                    {
+                        "person_id": pid,
+                        "person_name": (self._person_map().get(pid) or {}).get("name") or pid,
+                        "process_name": r.get("process_name"),
+                        "qty": float(r.get("qty") or 0),
+                        "hours": hours,
+                        "equipment_name": r.get("equipment_name"),
+                    }
+                )
+                eq = (r.get("equipment_name") or "").strip() or "未填设备"
+                eq_hours[eq] = eq_hours.get(eq, 0.0) + hours
+            by_person: dict[str, dict[str, Any]] = {}
+            for row in rows:
+                pid = row["person_id"] or "unknown"
+                b = by_person.setdefault(
+                    pid,
+                    {
+                        "person_id": pid,
+                        "person_name": row["person_name"],
+                        "hours": 0.0,
+                        "qty": 0.0,
+                    },
+                )
+                b["hours"] += float(row["hours"] or 0)
+                b["qty"] += float(row["qty"] or 0)
+            return {
+                "as_of": as_of_s,
+                "line_id": rid,
+                "line_name": name,
+                "person_count": len(persons),
+                "persons": [
+                    {
+                        "person_id": p.get("id"),
+                        "person_name": p.get("name"),
+                        "code": p.get("code"),
+                    }
+                    for p in persons
+                ],
+                "today_person_hours": sorted(
+                    ({**v, "hours": round(v["hours"], 2), "qty": round(v["qty"], 2)} for v in by_person.values()),
+                    key=lambda x: -x["hours"],
+                ),
+                "today_equipment_hours": [
+                    {"equipment_name": k, "hours": round(v, 2)}
+                    for k, v in sorted(eq_hours.items(), key=lambda x: -x[1])
+                ],
+                "today_reports": rows[:100],
+            }
+
+    def shop_floor_mp_today(
+        self,
+        *,
+        as_of: str | None = None,
+        near_days: int = 3,
+        silent_hours: float = 8,
+        process_std_minutes: dict[str, float] | None = None,
+        product_cycle_minutes: dict[str, float] | None = None,
+        last_process_by_product: dict[str, str] | None = None,
+        product_hints: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        """小程序「今日」红点：脉搏 + 待办 + 交期红黄短列表（非完整驾驶舱）。"""
+        manage = self.shop_floor_manage_cockpit(
+            as_of=as_of,
+            near_days=near_days,
+            silent_hours=silent_hours,
+            process_std_minutes=process_std_minutes,
+            product_cycle_minutes=product_cycle_minutes,
+        )
+        as_of_s = str(manage.get("as_of") or _planning_today().isoformat())[:10]
+        kpi = manage.get("kpi") or {}
+        orders = list(manage.get("orders") or [])
+        groups = list(manage.get("exception_groups") or [])
+
+        def _order_brief(o: dict[str, Any]) -> dict[str, Any]:
+            plan = o.get("plan_qty")
+            good = o.get("finished_good_qty")
+            return {
+                "order_id": o.get("order_id"),
+                "order_code": o.get("order_code"),
+                "product_name": o.get("product_name"),
+                "production_mode": o.get("production_mode"),
+                "plan_qty": plan,
+                "finished_good_qty": good,
+                "finished_progress_pct": o.get("finished_progress_pct"),
+                "process_progress_pct": o.get("process_progress_pct"),
+                "due_date": o.get("due_date"),
+                "days_to_due": o.get("days_to_due"),
+                "silent_hours": o.get("silent_hours"),
+                "hint": (
+                    f"合格 {good}/{plan}"
+                    if plan is not None
+                    else (f"静默 {o.get('silent_hours')}h" if o.get("silent_hours") is not None else "")
+                ),
+            }
+
+        overdue = [
+            _order_brief(o)
+            for o in orders
+            if isinstance(o.get("days_to_due"), int) and int(o["days_to_due"]) < 0
+        ]
+        near = [
+            _order_brief(o)
+            for o in orders
+            if isinstance(o.get("days_to_due"), int)
+            and 0 <= int(o["days_to_due"]) <= max(0, int(near_days or 3))
+        ]
+        stalled = [
+            _order_brief(o)
+            for o in orders
+            if o.get("silent_hours") is not None
+            and float(o["silent_hours"]) >= float(silent_hours or 8)
+        ]
+
+        stats = self.shop_floor_dashboard_stats(
+            date_from=as_of_s,
+            date_to=as_of_s,
+            last_process_by_product=last_process_by_product,
+            product_hints=product_hints,
+        )
+        att = stats.get("attendance") or {}
+        pending_reports = int(att.get("pending") or 0)
+        if pending_reports <= 0:
+            pending_reports = int(
+                next(
+                    (g.get("count") or 0 for g in groups if g.get("type") == "report_pending"),
+                    0,
+                )
+            )
+        finished_block = stats.get("finished") or {}
+        finished_rows = list(
+            finished_block.get("suggested")
+            or finished_block.get("rows")
+            or stats.get("finished_rows")
+            or []
+        )
+        finished_pending = 0
+        for row in finished_rows:
+            st = (row.get("status") or "").strip().lower()
+            if st == "confirmed":
+                continue
+            sug = float(row.get("suggested_qty") or 0)
+            # 有建议量且未确认，或处于 pending/rejected
+            if st in ("pending", "rejected") or sug > 0:
+                finished_pending += 1
+
+        return {
+            "as_of": as_of_s,
+            "pulse": {
+                "report_persons": int(kpi.get("today_report_persons") or 0),
+                "report_count": int(kpi.get("today_report_count") or 0),
+                "labor_hours": float(kpi.get("today_labor_hours") or 0),
+            },
+            "todo": {
+                "pending_reports": pending_reports,
+                "finished_pending": finished_pending,
+            },
+            "risk": {
+                "overdue": len(overdue),
+                "near": len(near),
+                "stalled": len(stalled),
+            },
+            "lists": {
+                "overdue": overdue[:12],
+                "near": near[:12],
+                "stalled": stalled[:12],
+            },
+            "pc_hint": "详情请到电脑 · 生产驾驶舱 / 经营驾驶舱 / 进度分析",
+            "config": manage.get("config") or {"near_days": near_days, "silent_hours": silent_hours},
+        }
 
     def start_op(self, op_id: str) -> dict:
         """现场开工：须已排产。

@@ -65,6 +65,58 @@ export function LineChart({
   );
 }
 
+/** 多折线（如总产出完成率 vs 合格完成率） */
+export function MultiLineChart({
+  series,
+  unit = "",
+  height = 220,
+  loading,
+  style,
+  className,
+}: BaseChartProps & {
+  series: Array<{ name: string; data: ChartPoint[] }>;
+  unit?: string;
+}) {
+  const labels =
+    series.find((s) => s.data.length)?.data.map((p) => p.label) ||
+    series[0]?.data.map((p) => p.label) ||
+    [];
+  const option: EChartsOption = {
+    grid: { left: 44, right: 16, top: 36, bottom: 28 },
+    tooltip: { trigger: "axis" },
+    legend: { top: 0, type: "scroll" },
+    xAxis: {
+      type: "category",
+      data: labels,
+      boundaryGap: false,
+    },
+    yAxis: {
+      type: "value",
+      axisLabel: { formatter: unit ? `{value}${unit}` : "{value}" },
+    },
+    series: series.map((s) => {
+      const byLabel = new Map(s.data.map((p) => [p.label, p.value]));
+      return {
+        name: s.name,
+        type: "line",
+        smooth: true,
+        data: labels.map((lb) => byLabel.get(lb) ?? 0),
+        symbolSize: 6,
+      };
+    }),
+  };
+  return (
+    <ReactECharts
+      option={option}
+      showLoading={loading}
+      style={{ height, width: "100%", ...style }}
+      className={className}
+      notMerge
+      lazyUpdate
+    />
+  );
+}
+
 export function BarChart({
   data,
   unit = "",

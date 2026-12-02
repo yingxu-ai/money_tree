@@ -22,7 +22,8 @@ interface AuthState {
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   menus: [],
-  loading: false,
+  // 有本地 token 时先挡一层，避免 ProtectedRoute 在 bootstrap 完成前误踢回登录
+  loading: Boolean(getAccessToken()),
 
   login: async (username, password, remember = true) => {
     const data = await apiLogin(username, password);

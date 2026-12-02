@@ -23,7 +23,6 @@ import {
   type CockpitDueRow,
   type CockpitView,
 } from "@/modules/production-progress/api/progress";
-import { LineChart } from "@/charts";
 import { PageHeader } from "@/components/kit";
 import { useRequest } from "@/hooks/useRequest";
 
@@ -31,6 +30,7 @@ const VIEW_KEY = "pp_cockpit_view";
 const BOARD_KEY = "pp_cockpit_board";
 
 type BoardMode = "cards" | "swimlane" | "table";
+type ToneFilter = "all" | "red" | "yellow" | "green";
 
 const ACTION_TYPE_LABEL: Record<string, string> = {
   order_overdue: "订单逾期",
@@ -42,6 +42,12 @@ const ACTION_TYPE_LABEL: Record<string, string> = {
   finished_pending: "成品待确认",
 };
 
+const OWNER_ROLE_LABEL: Record<string, string> = {
+  manager: "负责人跟",
+  director: "主任跟",
+  lead: "班长跟",
+};
+
 function dueTag(days: number | null | undefined) {
   if (typeof days !== "number") return null;
   if (days < 0) return <Tag color="red">逾 {-days} 天</Tag>;
@@ -51,9 +57,9 @@ function dueTag(days: number | null | undefined) {
 }
 
 function toneColor(tone?: string) {
-  if (tone === "red") return { bg: "#fef2f2", border: "#fecaca", fg: "#b91c1c" };
-  if (tone === "yellow") return { bg: "#fff7ed", border: "#fed7aa", fg: "#c2410c" };
-  return { bg: "#ecfdf5", border: "#a7f3d0", fg: "#047857" };
+  if (tone === "red") return { bg: "#fef2f2", border: "#fecaca", fg: "#b91c1c", soft: "#fee2e2" };
+  if (tone === "yellow") return { bg: "#fff7ed", border: "#fed7aa", fg: "#c2410c", soft: "#ffedd5" };
+  return { bg: "#ecfdf5", border: "#a7f3d0", fg: "#047857", soft: "#d1fae5" };
 }
 
 function actionLevelColor(level?: string) {
@@ -62,35 +68,58 @@ function actionLevelColor(level?: string) {
   return "#0f766e";
 }
 
+function WhoCell({ person, equipment }: { person?: string | null; equipment?: string | null }) {
+  if (!person && !equipment) {
+    return <Typography.Text type="secondary">未指认</Typography.Text>;
+  }
+  return (
+    <div style={{ lineHeight: 1.45 }}>
+      {person ? <div>人：{person}</div> : null}
+      {equipment ? (
+        <div style={{ color: "#64748b", fontSize: 12 }}>机：{equipment}</div>
+      ) : null}
+    </div>
+  );
+}
+
 function CommandCell({
   tone,
   title,
   count,
   headline,
+  active,
+  onClick,
 }: {
   tone: "red" | "yellow" | "green";
   title: string;
   count: number;
   headline?: string;
+  active?: boolean;
+  onClick?: () => void;
 }) {
   const c = toneColor(tone);
   return (
-    <div
+    <button
+      type="button"
+      onClick={onClick}
       style={{
+        width: "100%",
+        textAlign: "left",
+        cursor: onClick ? "pointer" : "default",
         background: c.bg,
-        border: `1px solid ${c.border}`,
-        borderRadius: 8,
-        padding: "16px 18px",
-        minHeight: 108,
-        height: "100%",
+        border: `2px solid ${active ? c.fg : c.border}`,
+        borderRadius: 10,
+        padding: "18px 20px",
+        minHeight: 120,
+        boxShadow: active ? `0 0 0 3px ${c.soft}` : "none",
       }}
     >
-      <div style={{ fontSize: 13, fontWeight: 600, color: c.fg, marginBottom: 6 }}>{title}</div>
-      <div style={{ fontSize: 36, fontWeight: 700, color: c.fg, lineHeight: 1.1 }}>{count}</div>
-      <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 8 }}>
+      <div style={{ fontSize: 13, fontWeight: 700, color: c.fg, marginBottom: 6 }}>{title}</div>
+      <div style={{ fontSize: 40, fontWeight: 800, color: c.fg, lineHeight: 1.05 }}>{count}</div>
+      <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", marginTop: 10 }}>
         {headline || "—"}
       </Typography.Text>
-    </div>
+    </button>
   );
 }
 
@@ -201,68 +230,94 @@ function ActiveCard({ item }: { item: CockpitActiveItem }) {
         </Typography.Text>
         {dueTag(item.days_to_due)}
       </div>
-      <div style={{ fontSize: 12, color: "#475569", marginBottom: 4 }}>
+      <div style={{ fontSize: 12, color: "#475569", marginBottom: 6 }}>
         {item.product || "—"} · {item.current_process || "—"}
       </div>
-      <div style={{ fontSize: 12, color: "#475569", marginBottom: 8 }}>
-        {item.current_holder || "—"} / {item.equipment_name || "—"}
-      </div>
-      <Space wrap size={6}>
+      <WhoCell person={item.current_holder} equipment={item.equipment_name} />
+      {item.cause ? (
+        <div style={{ fontSize: 12, color: "#64748b", marginTop: 8 }}>{item.cause}</div>
+      ) : null}
+      <Space wrap size={6} style={{ marginTop: 8 }}>
         <Tag>
           已确认 {item.total_confirmed_qty ?? 0}
           {item.plan_qty != null ? ` / ${item.plan_qty}` : ""}
         </Tag>
-        {item.silent_hours != null ? (
-          <Tag color={item.silent_hours >= 8 ? "red" : "default"}>静默 {item.silent_hours}h</Tag>
-        ) : null}
+        {item.suggested_action ? <Tag color="blue">{item.suggested_action}</Tag> : null}
       </Space>
     </div>
   );
 }
 
 function ActionRow({ a }: { a: CockpitActionItem }) {
+  const border = actionLevelColor(a.level);
   return (
     <div
       style={{
-        display: "flex",
-        flexWrap: "wrap",
-        gap: 8,
-        alignItems: "center",
-        justifyContent: "space-between",
-        padding: "10px 12px",
-        borderRadius: 6,
+        display: "grid",
+        gridTemplateColumns: "4px 1fr auto",
+        gap: 12,
+        alignItems: "stretch",
+        padding: "12px 14px",
+        borderRadius: 8,
         border: "1px solid #e2e8f0",
         background: "#fff",
       }}
     >
-      <Space wrap size={8}>
-        <span
+      <div style={{ background: border, borderRadius: 2 }} />
+      <div>
+        <Space wrap size={8} style={{ marginBottom: 6 }}>
+          <Tag>{ACTION_TYPE_LABEL[a.type] || a.type}</Tag>
+          <Typography.Text strong>{a.title}</Typography.Text>
+          <Typography.Text>{a.object_label}</Typography.Text>
+          {a.age_label && a.age_minutes > 0 ? (
+            <Typography.Text type="secondary">已挂 {a.age_label}</Typography.Text>
+          ) : null}
+          {a.owner_role ? (
+            <Tag color="default">{OWNER_ROLE_LABEL[a.owner_role] || a.owner_role}</Tag>
+          ) : null}
+        </Space>
+        <div
           style={{
-            display: "inline-block",
-            width: 8,
-            height: 8,
-            borderRadius: "50%",
-            background: actionLevelColor(a.level),
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
+            gap: 8,
+            fontSize: 12,
+            color: "#475569",
           }}
-        />
-        <Tag>{ACTION_TYPE_LABEL[a.type] || a.type}</Tag>
-        <Typography.Text strong>{a.title}</Typography.Text>
-        <Typography.Text>{a.object_label}</Typography.Text>
-        {a.age_label && a.age_minutes > 0 ? (
-          <Typography.Text type="secondary">已挂 {a.age_label}</Typography.Text>
+        >
+          <div>
+            <Typography.Text type="secondary">责任人</Typography.Text>
+            <div>
+              <WhoCell person={a.owner} equipment={a.equipment_name} />
+            </div>
+          </div>
+          <div>
+            <Typography.Text type="secondary">原因</Typography.Text>
+            <div>{a.cause || "—"}</div>
+          </div>
+          <div>
+            <Typography.Text type="secondary">建议</Typography.Text>
+            <div style={{ color: "#0f766e", fontWeight: 600 }}>{a.suggested_action || "去处理"}</div>
+            {a.avoid_hint ? (
+              <div style={{ color: "#94a3b8", marginTop: 2 }}>{a.avoid_hint}</div>
+            ) : null}
+          </div>
+        </div>
+      </div>
+      <div style={{ display: "flex", alignItems: "center" }}>
+        {a.link ? (
+          <Link to={a.link}>
+            <Button type="primary" size="small">
+              去处理
+            </Button>
+          </Link>
         ) : null}
-      </Space>
-      <Space>
-        <Tag>{a.suggested_action || "去处理"}</Tag>
-        {a.link ? <Link to={a.link}>去处理</Link> : null}
-      </Space>
+      </div>
     </div>
   );
 }
 
-/**
- * 全局看板：指挥条 + 必办 + 交期/在制 + 异常中心 + 7 日趋势。
- */
+/** 全局看板：交期例外、责任归属与处理建议。 */
 export default function CockpitPage() {
   const [view, setView] = useState<CockpitView>(() => {
     const saved = localStorage.getItem(VIEW_KEY);
@@ -273,8 +328,9 @@ export default function CockpitPage() {
     if (saved === "swimlane" || saved === "table" || saved === "cards") return saved;
     return "cards";
   });
+  const [toneFilter, setToneFilter] = useState<ToneFilter>("all");
   const [onlySilent, setOnlySilent] = useState(false);
-  const [onlyRisk, setOnlyRisk] = useState(false);
+  const [onlyRisk, setOnlyRisk] = useState(true);
   const [alertOpen, setAlertOpen] = useState(false);
   const [alertType, setAlertType] = useState<string | undefined>();
   const [alertLevel, setAlertLevel] = useState<string | undefined>();
@@ -299,8 +355,27 @@ export default function CockpitPage() {
   const silentThreshold = data?.config?.silent_hours ?? 8;
   const showDueDetail = view === "manager";
 
+  const dueRows = useMemo(() => {
+    let rows = due?.rows ?? [];
+    if (toneFilter === "red") rows = rows.filter((r) => r.tone === "red" || (r.risk_tags || []).includes("逾期"));
+    if (toneFilter === "yellow") {
+      rows = rows.filter(
+        (r) =>
+          r.tone === "yellow" ||
+          (r.risk_tags || []).some((t) => t === "临期" || t === "静默" || t === "落后"),
+      );
+    }
+    if (toneFilter === "green") {
+      rows = rows.filter((r) => !r.tone || r.tone === "green");
+    }
+    return rows;
+  }, [due?.rows, toneFilter]);
+
   const activeFiltered = useMemo(() => {
     let rows = data?.active ?? [];
+    if (toneFilter === "red") rows = rows.filter((r) => r.tone === "red");
+    if (toneFilter === "yellow") rows = rows.filter((r) => r.tone === "yellow");
+    if (toneFilter === "green") rows = rows.filter((r) => r.tone === "green");
     if (onlySilent) {
       rows = rows.filter((r) => (r.silent_hours ?? 0) >= silentThreshold);
     }
@@ -308,7 +383,7 @@ export default function CockpitPage() {
       rows = rows.filter((r) => r.tone === "red" || r.tone === "yellow");
     }
     return rows;
-  }, [data?.active, onlySilent, onlyRisk, silentThreshold]);
+  }, [data?.active, onlySilent, onlyRisk, silentThreshold, toneFilter]);
 
   const swimlanes = useMemo(() => {
     const map = new Map<string, CockpitActiveItem[]>();
@@ -328,33 +403,22 @@ export default function CockpitPage() {
     return rows;
   }, [actionsAll, alertType, alertLevel]);
 
-  const processTrend = useMemo(
-    () =>
-      (pulse?.trend?.process_qty_7d ?? []).map((p) => ({
-        label: p.label,
-        value: p.value,
-      })),
-    [pulse?.trend?.process_qty_7d],
-  );
-  const finishedTrend = useMemo(
-    () =>
-      (pulse?.trend?.finished_qty_7d ?? []).map((p) => ({
-        label: p.label,
-        value: p.value,
-      })),
-    [pulse?.trend?.finished_qty_7d],
-  );
-
   const typeOptions = useMemo(() => {
     const types = new Set(actionsAll.map((a) => a.type));
     return [...types].map((t) => ({ value: t, label: ACTION_TYPE_LABEL[t] || t }));
   }, [actionsAll]);
 
+  const toggleTone = (t: ToneFilter) => {
+    setToneFilter((prev) => (prev === t ? "all" : t));
+    if (t === "red" || t === "yellow") setOnlyRisk(true);
+    if (t === "green") setOnlyRisk(false);
+  };
+
   return (
     <div>
       <PageHeader
         title="全局看板"
-        subtitle={`${data?.as_of || "今日"} · 红的先追，黄的盯紧。进度来自已确认报工。`}
+        subtitle={`${data?.as_of || "今日"} · 进度以已确认报工为准`}
         extra={
           <Space wrap>
             <Segmented
@@ -380,28 +444,46 @@ export default function CockpitPage() {
         <Col xs={24} md={8}>
           <CommandCell
             tone="red"
-            title="红 · 逾期"
+            title="逾期"
             count={cmd?.red?.count ?? 0}
             headline={cmd?.red?.headline}
+            active={toneFilter === "red"}
+            onClick={() => toggleTone("red")}
           />
         </Col>
         <Col xs={24} md={8}>
           <CommandCell
             tone="yellow"
-            title="黄 · 风险"
+            title="风险"
             count={cmd?.yellow?.count ?? 0}
             headline={cmd?.yellow?.headline}
+            active={toneFilter === "yellow"}
+            onClick={() => toggleTone("yellow")}
           />
         </Col>
         <Col xs={24} md={8}>
           <CommandCell
             tone="green"
-            title="绿 · 正常在制"
+            title="正常"
             count={cmd?.green?.count ?? 0}
             headline={cmd?.green?.headline}
+            active={toneFilter === "green"}
+            onClick={() => toggleTone("green")}
           />
         </Col>
       </Row>
+
+      {toneFilter !== "all" ? (
+        <div style={{ marginBottom: 12 }}>
+          <Tag
+            closable
+            onClose={() => setToneFilter("all")}
+            color={toneFilter === "red" ? "red" : toneFilter === "yellow" ? "orange" : "green"}
+          >
+            筛选：{toneFilter === "red" ? "逾期" : toneFilter === "yellow" ? "风险" : "正常"}
+          </Tag>
+        </div>
+      ) : null}
 
       <Card
         size="small"
@@ -433,10 +515,10 @@ export default function CockpitPage() {
 
       <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
         {showDueDetail ? (
-          <Col xs={24} lg={14}>
+          <Col xs={24} lg={16}>
             <Card
               size="small"
-              title="交期驾驶舱"
+              title="交期看板"
               loading={loading && !data}
               extra={
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
@@ -450,82 +532,85 @@ export default function CockpitPage() {
                 style={{ marginTop: 14 }}
                 rowKey={(r) => `${r.order_code}-${r.due_date}`}
                 pagination={false}
-                dataSource={due?.rows ?? []}
-                locale={{ emptyText: "暂无订单交期数据" }}
+                dataSource={dueRows}
+                locale={{ emptyText: "暂无匹配的订单交期" }}
                 columns={[
                   {
-                    title: "订单",
-                    width: 130,
-                    render: (_: unknown, row) => row.order_code || "—",
-                  },
-                  { title: "产品", dataIndex: "product", ellipsis: true },
-                  {
-                    title: "交期",
-                    width: 140,
+                    title: "订单 / 产品",
+                    width: 180,
                     render: (_: unknown, row) => (
-                      <span>
-                        {row.due_date || "—"} {dueTag(row.days_to_due)}
-                      </span>
+                      <div>
+                        <div>{row.order_code || "—"}</div>
+                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                          {row.product || "—"}
+                        </Typography.Text>
+                      </div>
+                    ),
+                  },
+                  {
+                    title: "态势",
+                    width: 150,
+                    render: (_: unknown, row) => (
+                      <Space size={4} wrap>
+                        {dueTag(row.days_to_due)}
+                        {(row.risk_tags || []).map((t) => (
+                          <Tag
+                            key={t}
+                            color={
+                              t === "逾期" || t === "落后"
+                                ? "red"
+                                : t === "临期" || t === "静默"
+                                  ? "orange"
+                                  : "default"
+                            }
+                          >
+                            {t}
+                          </Tag>
+                        ))}
+                      </Space>
                     ),
                   },
                   {
                     title: "进度",
-                    width: 160,
+                    width: 150,
                     render: (_: unknown, row) => <ProgressCell row={row} />,
                   },
                   {
-                    title: "标记",
+                    title: "责任人",
                     width: 140,
-                    render: (_: unknown, row) =>
-                      (row.risk_tags || []).length ? (
-                        <Space size={4} wrap>
-                          {row.risk_tags!.map((t) => (
-                            <Tag
-                              key={t}
-                              color={
-                                t === "逾期" || t === "落后"
-                                  ? "red"
-                                  : t === "临期" || t === "静默"
-                                    ? "orange"
-                                    : "default"
-                              }
-                            >
-                              {t}
-                            </Tag>
-                          ))}
-                        </Space>
-                      ) : (
-                        "—"
-                      ),
+                    render: (_: unknown, row) => (
+                      <WhoCell person={row.current_holder} equipment={row.equipment_name} />
+                    ),
                   },
                   {
-                    title: "人 / 工序",
-                    width: 140,
+                    title: "原因",
                     ellipsis: true,
-                    render: (_: unknown, row) =>
-                      `${row.current_holder || "—"} / ${row.current_process || "—"}`,
+                    render: (_: unknown, row) => row.cause || "—",
+                  },
+                  {
+                    title: "建议",
+                    width: 150,
+                    render: (_: unknown, row) => (
+                      <Typography.Text style={{ color: "#0f766e" }}>
+                        {row.suggested_action || "—"}
+                      </Typography.Text>
+                    ),
                   },
                 ]}
               />
             </Card>
           </Col>
         ) : null}
-        <Col xs={24} lg={showDueDetail ? 10 : 24}>
-          <Card size="small" title={showDueDetail ? "今日脉搏" : "今日现场脉搏"} loading={loading && !data}>
-            <Space size={24} wrap>
-              <span>
-                应报 <Typography.Text strong>{pulse?.attendance_expected ?? 0}</Typography.Text>
-              </span>
-              <span>
-                已报 <Typography.Text strong>{pulse?.attendance_reported ?? 0}</Typography.Text>
-              </span>
-              <span>
-                未报{" "}
-                <Typography.Text strong type="warning">
+        <Col xs={24} lg={showDueDetail ? 8 : 24}>
+          <Card size="small" title="今日现场脉搏" loading={loading && !data}>
+            <Space direction="vertical" size={10} style={{ width: "100%" }}>
+              <div>
+                应报 {pulse?.attendance_expected ?? 0} · 已报 {pulse?.attendance_reported ?? 0} · 未报{" "}
+                <Typography.Text type="warning" strong>
                   {pulse?.attendance_unreported ?? 0}
                 </Typography.Text>
-              </span>
-              <span>
+              </div>
+              <div>
                 报工率{" "}
                 <Typography.Text strong>
                   {pulse?.attendance_rate != null ? `${pulse.attendance_rate}%` : "—"}
@@ -533,44 +618,17 @@ export default function CockpitPage() {
                 {pulse?.attendance_target_rate != null
                   ? ` / 目标 ${pulse.attendance_target_rate}%`
                   : null}
-              </span>
-              <span>
-                工序合计 <Typography.Text strong>{pulse?.process_total_qty ?? 0}</Typography.Text>
-              </span>
-              <span>
-                成品建议 {pulse?.finished_suggested_qty ?? 0} · 已确认{" "}
-                <Typography.Text strong>{pulse?.finished_confirmed_qty ?? 0}</Typography.Text>
-                {pulse?.finished_gap != null ? (
-                  <Typography.Text type="secondary"> · 缺口 {pulse.finished_gap}</Typography.Text>
-                ) : null}
-              </span>
-              <span>
+              </div>
+              <div>
                 待确认 {pulse?.pending_reports ?? 0} · 驳回 {pulse?.rejected_reports ?? 0}
-              </span>
-              <Link to="/production-progress/daily">打开每日报工</Link>
+              </div>
+              <div>
+                成品建议 {pulse?.finished_suggested_qty ?? 0} · 已确认{" "}
+                {pulse?.finished_confirmed_qty ?? 0}
+                {pulse?.finished_gap != null ? ` · 缺口 ${pulse.finished_gap}` : ""}
+              </div>
+              <Link to="/production-progress/daily">打开每日报工处理</Link>
             </Space>
-            <Row gutter={[12, 12]} style={{ marginTop: 16 }}>
-              <Col xs={24} md={12}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  近 7 日工序确认产量
-                </Typography.Text>
-                {processTrend.length ? (
-                  <LineChart data={processTrend} height={160} unit="" />
-                ) : (
-                  <Typography.Text type="secondary">暂无</Typography.Text>
-                )}
-              </Col>
-              <Col xs={24} md={12}>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  近 7 日成品确认
-                </Typography.Text>
-                {finishedTrend.length ? (
-                  <LineChart data={finishedTrend} height={160} unit="" />
-                ) : (
-                  <Typography.Text type="secondary">暂无</Typography.Text>
-                )}
-              </Col>
-            </Row>
           </Card>
         </Col>
       </Row>
@@ -581,12 +639,12 @@ export default function CockpitPage() {
         extra={
           <Space wrap>
             <span style={{ fontSize: 12, color: "#64748b" }}>
-              仅静默{" "}
-              <Switch size="small" checked={onlySilent} onChange={setOnlySilent} />
-            </span>
-            <span style={{ fontSize: 12, color: "#64748b" }}>
               仅红黄{" "}
               <Switch size="small" checked={onlyRisk} onChange={setOnlyRisk} />
+            </span>
+            <span style={{ fontSize: 12, color: "#64748b" }}>
+              仅静默{" "}
+              <Switch size="small" checked={onlySilent} onChange={setOnlySilent} />
             </span>
             <Segmented
               size="small"
@@ -611,7 +669,9 @@ export default function CockpitPage() {
               ))
             ) : (
               <Col span={24}>
-                <Typography.Text type="secondary">暂无在制；确认报工后会出现在此</Typography.Text>
+                <Typography.Text type="secondary">
+                  当前筛选下暂无在制任务；可关闭「仅红黄」查看全部
+                </Typography.Text>
               </Col>
             )}
           </Row>
@@ -650,8 +710,8 @@ export default function CockpitPage() {
             loading={loading}
             pagination={false}
             dataSource={activeFiltered}
-            locale={{ emptyText: "暂无在制报工" }}
-            scroll={{ x: 1080 }}
+            locale={{ emptyText: "暂无在制任务" }}
+            scroll={{ x: 1100 }}
             columns={[
               {
                 title: "态",
@@ -665,50 +725,34 @@ export default function CockpitPage() {
               },
               {
                 title: "工单 / 产品",
-                width: 200,
-                render: (_: unknown, row) => (
-                  <span>
-                    <Tag>{row.link_type_label || row.link_type}</Tag>
-                    {row.work_order_label || row.product || "—"}
-                  </span>
-                ),
+                width: 180,
+                render: (_: unknown, row) => row.work_order_label || row.product || "—",
               },
-              { title: "泳道", dataIndex: "lane", width: 100 },
               {
-                title: "人 / 机",
+                title: "责任人",
                 width: 140,
-                render: (_: unknown, row) =>
-                  `${row.current_holder || "—"} / ${row.equipment_name || "—"}`,
+                render: (_: unknown, row) => (
+                  <WhoCell person={row.current_holder} equipment={row.equipment_name} />
+                ),
               },
               {
-                title: "已确认",
-                width: 90,
-                render: (_: unknown, row) => (
-                  <Typography.Text strong>{row.total_confirmed_qty || 0}</Typography.Text>
-                ),
+                title: "原因",
+                ellipsis: true,
+                render: (_: unknown, row) => row.cause || "—",
+              },
+              {
+                title: "建议",
+                width: 140,
+                render: (_: unknown, row) => row.suggested_action || "—",
               },
               {
                 title: "交期",
-                width: 140,
+                width: 130,
                 render: (_: unknown, row) => (
                   <span>
                     {row.due_date || "—"} {dueTag(row.days_to_due)}
                   </span>
                 ),
-              },
-              {
-                title: "静默",
-                width: 90,
-                render: (_: unknown, row) =>
-                  row.silent_hours != null ? (
-                    <Typography.Text
-                      type={row.silent_hours >= silentThreshold ? "danger" : undefined}
-                    >
-                      {row.silent_hours}h
-                    </Typography.Text>
-                  ) : (
-                    "—"
-                  ),
               },
             ]}
           />
@@ -719,7 +763,7 @@ export default function CockpitPage() {
         title={`异常中心（${alertFiltered.length}/${actionsAll.length}）`}
         open={alertOpen}
         onClose={() => setAlertOpen(false)}
-        width={520}
+        width={560}
         destroyOnHidden
       >
         <Space wrap style={{ marginBottom: 12 }}>

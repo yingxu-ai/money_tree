@@ -161,6 +161,40 @@ class RoleService:
 
         return sorted(with_ancestors), sorted(derived_perm_ids), api_ids
 
+    async def _resolve_from_menus(self, menu_ids: list[int]) -> tuple[list[int], list[int]]:
+        """勾选菜单树后：补齐祖先节点，并由 BUTTON.permission_code 推导权限。"""
+        if not menu_ids:
+            return [], []
+
+        result = await self.session.execute(
+            select(SysMenu).where(SysMenu.is_deleted.is_(False))
+        )
+        by_id = {m.id: m for m in result.scalars().all() if m.id is not None}
+
+        expanded: set[int] = set()
+        for mid in menu_ids:
+            cur_id: int | None = mid
+            while cur_id is not None and cur_id in by_id:
+                if cur_id in expanded:
+                    break
+                expanded.add(cur_id)
+                cur_id = by_id[cur_id].parent_id
+
+        codes = {
+            by_id[mid].permission_code
+            for mid in expanded
+            if by_id[mid].type == "BUTTON"
+            and by_id[mid].permission_code
+            and not by_id[mid].permission_code.startswith("group:")
+        }
+        if not codes:
+            return sorted(expanded), []
+
+        perm_result = await self.session.execute(
+            select(SysPermission.id).where(SysPermission.code.in_(codes))
+        )
+        return sorted(expanded), list(perm_result.scalars().all())
+
     async def _sync_relations(
         self,
         role_id: int,
@@ -345,5 +379,6 @@ class MenuService:
             "sort": menu.sort,
             "visible": menu.visible,
             "icon": menu.icon,
+            "permission_code": menu.permission_code,
             "children": [],
         }

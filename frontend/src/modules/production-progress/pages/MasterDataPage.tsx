@@ -24,6 +24,7 @@ import {
   ArrowDownOutlined,
   ArrowUpOutlined,
   CheckCircleOutlined,
+  DeleteOutlined,
   EditOutlined,
   EyeOutlined,
   HistoryOutlined,
@@ -1771,19 +1772,32 @@ export default function MasterDataPage({
                             }}
                           />
                         </Tooltip>
-                        <DeleteAction
-                          successMessage={false}
-                          onConfirm={async () => {
-                            if ((row.member_count ?? 0) > 0) {
-                              setDeleteTarget(row);
-                              setMigrateResourceTo(undefined);
-                              return;
-                            }
-                            await deleteResource(row.id);
-                            message.success("班组已删除");
-                            await refresh();
-                          }}
-                        />
+                        <Tooltip title="删除">
+                          <span>
+                            <DeleteAction
+                              successMessage={false}
+                              onConfirm={async () => {
+                                if ((row.member_count ?? 0) > 0) {
+                                  setDeleteTarget(row);
+                                  setMigrateResourceTo(undefined);
+                                  return;
+                                }
+                                await deleteResource(row.id);
+                                message.success("班组已删除");
+                                await refresh();
+                              }}
+                              buttonProps={{
+                                type: "link",
+                                size: "small",
+                                danger: true,
+                                icon: <DeleteOutlined />,
+                                "aria-label": "删除",
+                              }}
+                            >
+                              {null}
+                            </DeleteAction>
+                          </span>
+                        </Tooltip>
                       </Space>
                     ),
                   },
@@ -1893,21 +1907,34 @@ export default function MasterDataPage({
                               }}
                             />
                           </Tooltip>
-                          <DeleteAction
-                            successMessage={false}
-                            onConfirm={async () => {
-                              const refs =
-                                (row.person_count ?? 0) + (row.template_count ?? 0);
-                              if (refs > 0) {
-                                setDeleteSkillTarget(row);
-                                setMigrateSkillTo(undefined);
-                                return;
-                              }
-                              await deleteSkill(row.id);
-                              message.success("技能已删除");
-                              await refresh();
-                            }}
-                          />
+                          <Tooltip title="删除">
+                            <span>
+                              <DeleteAction
+                                successMessage={false}
+                                onConfirm={async () => {
+                                  const refs =
+                                    (row.person_count ?? 0) + (row.template_count ?? 0);
+                                  if (refs > 0) {
+                                    setDeleteSkillTarget(row);
+                                    setMigrateSkillTo(undefined);
+                                    return;
+                                  }
+                                  await deleteSkill(row.id);
+                                  message.success("技能已删除");
+                                  await refresh();
+                                }}
+                                buttonProps={{
+                                  type: "link",
+                                  size: "small",
+                                  danger: true,
+                                  icon: <DeleteOutlined />,
+                                  "aria-label": "删除",
+                                }}
+                              >
+                                {null}
+                              </DeleteAction>
+                            </span>
+                          </Tooltip>
                         </Space>
                       ),
                     },
@@ -2049,19 +2076,32 @@ export default function MasterDataPage({
                             }}
                           />
                         </Tooltip>
-                        <DeleteAction
-                          successMessage={false}
-                          onConfirm={async () => {
-                            if ((row.op_count ?? 0) > 0) {
-                              setDeleteEquipmentTarget(row);
-                              setMigrateEquipmentTo(undefined);
-                              return;
-                            }
-                            await deleteEquipment(row.id);
-                            message.success("设备已删除");
-                            await refresh();
-                          }}
-                        />
+                        <Tooltip title="删除">
+                          <span>
+                            <DeleteAction
+                              successMessage={false}
+                              onConfirm={async () => {
+                                if ((row.op_count ?? 0) > 0) {
+                                  setDeleteEquipmentTarget(row);
+                                  setMigrateEquipmentTo(undefined);
+                                  return;
+                                }
+                                await deleteEquipment(row.id);
+                                message.success("设备已删除");
+                                await refresh();
+                              }}
+                              buttonProps={{
+                                type: "link",
+                                size: "small",
+                                danger: true,
+                                icon: <DeleteOutlined />,
+                                "aria-label": "删除",
+                              }}
+                            >
+                              {null}
+                            </DeleteAction>
+                          </span>
+                        </Tooltip>
                       </Space>
                     ),
                   },

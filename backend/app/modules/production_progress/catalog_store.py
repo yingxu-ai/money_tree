@@ -142,6 +142,7 @@ def _seed() -> dict[str, Any]:
                 "id": "pp-prod-1",
                 "code": "A-001",
                 "name": "产品A",
+                "production_mode": "discrete",
                 "status": "active",
                 "effective_from": "2026-01-01",
                 "effective_to": None,
@@ -165,7 +166,30 @@ def _seed() -> dict[str, Any]:
                         "unit_minutes": 60,
                     },
                 ],
-            }
+            },
+            {
+                "id": "pp-prod-line-1",
+                "code": "WH-001",
+                "name": "线束产品",
+                "production_mode": "line",
+                "status": "active",
+                "effective_from": "2026-01-01",
+                "effective_to": None,
+                "steps": [
+                    {
+                        "process_id": "pp-proc-1",
+                        "qty": 1,
+                        "qty_unit": "件",
+                        "unit_minutes": 12,
+                    },
+                    {
+                        "process_id": "pp-proc-2",
+                        "qty": 1,
+                        "qty_unit": "件",
+                        "unit_minutes": 18,
+                    },
+                ],
+            },
         ],
     }
 
@@ -179,6 +203,7 @@ class CatalogStore:
             _save(tenant_id, self._data)
         else:
             self._ensure_seed_processes()
+            self._ensure_seed_products()
 
     def _ensure_seed_processes(self) -> None:
         """增量补齐演示标准工序（按 code），不覆盖已有工艺标准。"""
@@ -195,6 +220,23 @@ class CatalogStore:
         if changed:
             seq = self._data.setdefault("_seq", {})
             seq["process"] = max(int(seq.get("process") or 0), len(rows))
+            self._persist()
+
+    def _ensure_seed_products(self) -> None:
+        """增量补齐演示产品（按 code），不覆盖已有工艺路线。"""
+        rows = self._data.setdefault("products", [])
+        by_code = {(p.get("code") or "").strip().upper(): p for p in rows}
+        changed = False
+        for seed in _seed().get("products") or []:
+            code = (seed.get("code") or "").strip().upper()
+            if not code or code in by_code:
+                continue
+            rows.append(deepcopy(seed))
+            by_code[code] = seed
+            changed = True
+        if changed:
+            seq = self._data.setdefault("_seq", {})
+            seq["product"] = max(int(seq.get("product") or 0), len(rows))
             self._persist()
 
     def _persist(self) -> None:
@@ -291,8 +333,12 @@ class CatalogStore:
     def _enrich_product(self, row: dict) -> dict:
         pmap = self._process_map()
         steps = []
+        cycle = 0.0
         for s in row.get("steps") or []:
             proc = pmap.get(s.get("process_id") or "") or {}
+            qty = float(s.get("qty") or 0)
+            unit_minutes = float(s.get("unit_minutes") or 0)
+            cycle += qty * unit_minutes
             steps.append(
                 {
                     **s,
@@ -300,7 +346,11 @@ class CatalogStore:
                     "process_name": proc.get("name"),
                 }
             )
-        return {**row, "steps": steps}
+        return {
+            **row,
+            "steps": steps,
+            "cycle_minutes": round(cycle, 3) if steps else None,
+        }
 
     def list_products(self) -> dict[str, Any]:
         with _LOCK:

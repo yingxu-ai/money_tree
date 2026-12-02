@@ -359,6 +359,9 @@ export interface WorkOrderItem {
   priority: Priority;
   wo_kind?: string;
   wo_kind_label?: string;
+  /** 工单负责人（花名册） */
+  owner_person_id?: string | null;
+  owner_person_name?: string | null;
   status: WorkOrderStatus;
   created_at?: string | null;
   created_by?: string | null;
@@ -1113,6 +1116,7 @@ export function createWorkOrder(payload: {
   order_code?: string;
   quantity?: number;
   plan_qty?: number;
+  owner_person_id?: string | null;
   template_ids?: string[];
   op_specs?: Array<{
     process_id?: string;
@@ -1143,6 +1147,7 @@ export function updateWorkOrder(
     status?: string;
     quantity?: number;
     plan_qty?: number;
+    owner_person_id?: string | null;
   },
 ) {
   return putData<WorkOrderItem>(`/production-progress/work-orders/${id}`, payload);
@@ -1346,6 +1351,16 @@ export interface ShopFloorSettings {
   history_backfill_days: number;
 }
 
+export interface ShopFloorAuditEntry {
+  id: string;
+  at: string;
+  action: string;
+  action_label?: string;
+  actor?: string;
+  note?: string | null;
+  changes?: Record<string, unknown> | null;
+}
+
 export interface ShopFloorReportItem {
   id: string;
   work_date: string;
@@ -1386,6 +1401,7 @@ export interface ShopFloorReportItem {
   order_code?: string;
   order_name?: string;
   order_due_date?: string;
+  history?: ShopFloorAuditEntry[];
 }
 
 export interface ShopFloorReportsResponse {
@@ -1465,7 +1481,9 @@ export interface ShopFloorStatsResponse {
       day_suggested_qty?: number;
       /** 本班成品数量（待确认/已确认） */
       confirmed_qty?: number | null;
-      /** 当日各班成品已确认之和 */
+      /** 质检合格数量；日合计按此计（旧数据回落成品数） */
+      qualified_qty?: number | null;
+      /** 当日各班合格产量之和 */
       day_confirmed_qty?: number | null;
       confirm_id?: string | null;
       /** pending | confirmed | rejected */
@@ -1482,6 +1500,7 @@ export interface ShopFloorStatsResponse {
       /** 成品确认时间 */
       confirmed_at?: string | null;
       reject_note?: string | null;
+      history?: ShopFloorAuditEntry[];
     }>;
     confirms: Array<{
       id: string;
@@ -1491,6 +1510,7 @@ export interface ShopFloorStatsResponse {
       shift_family_id?: string | null;
       suggested_qty?: number;
       confirmed_qty: number;
+      qualified_qty?: number | null;
       status?: string;
       submitted_by?: string;
       submitted_at?: string;
@@ -1498,6 +1518,7 @@ export interface ShopFloorStatsResponse {
       confirmed_at?: string;
       reject_note?: string;
       note?: string;
+      history?: ShopFloorAuditEntry[];
     }>;
   };
 }
@@ -1605,7 +1626,10 @@ export function fetchShopFloorStats(params: {
 export function confirmShopFloorFinished(payload: {
   work_date: string;
   product: string;
+  /** 本班成品数 */
   confirmed_qty?: number;
+  /** 质检合格数量；不传则后端默认等于成品数 */
+  qualified_qty?: number;
   suggested_qty?: number;
   confirmed_by?: string;
   submitted_by?: string;
@@ -1620,6 +1644,7 @@ export function confirmShopFloorFinished(payload: {
     work_date: string;
     product: string;
     confirmed_qty: number;
+    qualified_qty?: number;
     suggested_qty?: number;
     status?: string;
     shift_name?: string | null;
@@ -1675,10 +1700,21 @@ export interface ShopFloorProgressDetailSummary {
   /** 图表全量终点：交期/完工/最近产出（进行中含今天） */
   period_end?: string | null;
   plan_qty?: number | null;
+  /** 合格完成率（合格÷计划） */
   progress_pct?: number | null;
+  /** 总产出完成率（成品确认÷计划） */
+  output_progress_pct?: number | null;
   total_confirmed_qty: number;
   total_pending_qty?: number;
   total_rejected_qty?: number;
+  /** 成品总产出 */
+  finished_output_qty?: number;
+  /** 质检合格 */
+  finished_good_qty?: number;
+  finished_defect_qty?: number;
+  /** 合格率 = 合格÷总产出 */
+  pass_rate?: number | null;
+  /** 兼容：等同 finished_good_qty */
   finished_confirmed_qty?: number;
   finished_gap?: number | null;
   avg_7d?: number;
@@ -1712,6 +1748,14 @@ export interface ShopFloorProgressDetailResponse {
   note?: string;
   summary: ShopFloorProgressDetailSummary;
   by_day: Array<{ date: string; qty: number; confirmed_qty: number; count?: number }>;
+  /** 成品按日：总产出 / 合格（返修合格记在合格确认日） */
+  finished_by_day?: Array<{
+    date: string;
+    output_qty: number;
+    good_qty: number;
+    defect_qty?: number;
+    count?: number;
+  }>;
   by_shift: Array<{
     shift_family_id?: string | null;
     shift_name?: string;
@@ -1783,6 +1827,8 @@ export interface CockpitActiveItem {
   lane?: string;
   tone?: "red" | "yellow" | "green" | string;
   wo_status?: string | null;
+  cause?: string | null;
+  suggested_action?: string | null;
 }
 
 export interface CockpitDueRow {
@@ -1798,10 +1844,14 @@ export interface CockpitDueRow {
   behind?: boolean;
   current_process?: string | null;
   current_holder?: string | null;
+  equipment_name?: string | null;
   silent_hours?: number | null;
   last_report_at?: string | null;
   risk_tags?: string[];
   risk_tag?: string | null;
+  cause?: string | null;
+  suggested_action?: string | null;
+  tone?: "red" | "yellow" | "green" | string;
 }
 
 export type CockpitView = "manager" | "director";
@@ -1826,6 +1876,14 @@ export interface CockpitActionItem {
   suggested_action?: string;
   link?: string;
   owner_role?: string;
+  /** 该找谁（人） */
+  owner?: string | null;
+  /** 相关设备 */
+  equipment_name?: string | null;
+  /** 为何导致 */
+  cause?: string | null;
+  /** 如何避免再犯 */
+  avoid_hint?: string | null;
 }
 
 export interface CockpitAlert {
@@ -1910,6 +1968,261 @@ export function fetchProductionCockpit(params?: {
   const qs = q.toString();
   return getData<ProductionCockpitResponse>(
     `/production-progress/cockpit${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export type ExecGranularity = "day" | "week" | "month";
+export type ExecProductionMode = "discrete" | "line";
+
+export interface ExecCockpitProductRow {
+  product_id: string;
+  product_name: string;
+  production_mode: ExecProductionMode | string;
+  plan_qty: number;
+  done_qty: number;
+  progress_pct?: number | null;
+  order_count?: number;
+}
+
+export interface ExecCockpitRiskItem {
+  level: "high" | "watch" | string;
+  order_id: string;
+  order_code?: string | null;
+  order_name?: string | null;
+  product_name?: string | null;
+  production_mode?: ExecProductionMode | string;
+  reason?: string | null;
+  days_delay?: number | null;
+  days_to_due?: number | null;
+  progress_pct?: number | null;
+}
+
+export interface ExecCockpitTrendPoint {
+  bucket: string;
+  label?: string;
+  standard_hours: number;
+  actual_hours: number;
+  efficiency_pct?: number | null;
+}
+
+export interface ExecCockpitResponse {
+  as_of: string;
+  kpi: {
+    in_progress_orders: number;
+    delay_risk_orders: number;
+    /** 临期订单数（交期窗口内） */
+    near_orders?: number;
+    /** 进度落后订单数 */
+    behind_orders?: number;
+    /** 落后订单占进行中比例 */
+    behind_order_pct?: number;
+    /** 旧字段：多产品混算，不作主 KPI */
+    today_good_qty?: number;
+    today_labor_hours?: number;
+  };
+  products: ExecCockpitProductRow[];
+  mode_distribution: {
+    discrete_orders: number;
+    line_orders: number;
+  };
+  delivery_risks: ExecCockpitRiskItem[];
+  efficiency_trend: {
+    granularity: ExecGranularity | string;
+    points: ExecCockpitTrendPoint[];
+  };
+  quality: {
+    pass_rate?: number | null;
+    defect_qty?: number | null;
+    rework_qty?: number | null;
+  };
+  exceptions: {
+    order_stalled?: number | null;
+    order_delay?: number | null;
+    equipment_abnormal?: number | null;
+    efficiency_drop?: number | null;
+  };
+  config?: {
+    near_days?: number;
+    silent_hours?: number;
+    progress_behind_pct?: number;
+  };
+}
+
+export interface ExecCockpitOrderRow {
+  order_id: string;
+  order_code?: string | null;
+  order_name?: string | null;
+  product_id?: string;
+  product_name?: string;
+  production_mode: ExecProductionMode | string;
+  production_mode_label?: string;
+  plan_qty?: number | null;
+  done_qty?: number | null;
+  progress_pct?: number | null;
+  due_date?: string | null;
+  days_to_due?: number | null;
+  risk_level?: string | null;
+  risk_reason?: string | null;
+  silent_hours?: number | null;
+  detail_path?: string | null;
+}
+
+export function fetchExecCockpit(params?: {
+  as_of?: string;
+  granularity?: ExecGranularity;
+  near_days?: number;
+  silent_hours?: number;
+}) {
+  const q = new URLSearchParams();
+  if (params?.as_of) q.set("as_of", params.as_of);
+  if (params?.granularity) q.set("granularity", params.granularity);
+  if (params?.near_days != null) q.set("near_days", String(params.near_days));
+  if (params?.silent_hours != null) q.set("silent_hours", String(params.silent_hours));
+  const qs = q.toString();
+  return getData<ExecCockpitResponse>(
+    `/production-progress/exec-cockpit${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function fetchExecCockpitOrders(params?: {
+  product_id?: string;
+  production_mode?: ExecProductionMode | string;
+  risk_only?: boolean;
+  near_days?: number;
+  silent_hours?: number;
+}) {
+  const q = new URLSearchParams();
+  if (params?.product_id) q.set("product_id", params.product_id);
+  if (params?.production_mode) q.set("production_mode", params.production_mode);
+  if (params?.risk_only) q.set("risk_only", "true");
+  if (params?.near_days != null) q.set("near_days", String(params.near_days));
+  if (params?.silent_hours != null) q.set("silent_hours", String(params.silent_hours));
+  const qs = q.toString();
+  return getData<{ as_of: string; items: ExecCockpitOrderRow[]; total: number }>(
+    `/production-progress/exec-cockpit/orders${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export interface ManageCockpitOrderRow {
+  order_id: string;
+  order_code?: string | null;
+  order_name?: string | null;
+  product_name?: string;
+  status?: string;
+  status_label?: string;
+  production_mode: ExecProductionMode | string;
+  production_mode_label?: string;
+  plan_qty?: number | null;
+  finished_good_qty?: number | null;
+  finished_progress_pct?: number | null;
+  process_progress_pct?: number | null;
+  process_qty?: number | null;
+  labor_hours?: number | null;
+  due_date?: string | null;
+  days_to_due?: number | null;
+  silent_hours?: number | null;
+  near_due?: boolean;
+}
+
+export interface ManageCockpitProductRow {
+  product_name: string;
+  today_report_qty: number;
+  today_good_qty?: number | null;
+  has_finished_today?: boolean;
+  today_labor_hours?: number;
+}
+
+export interface ManageCockpitExceptionItem {
+  type: string;
+  level?: string;
+  title: string;
+  object_label?: string;
+  hint?: string;
+  order_id?: string;
+  production_mode?: string;
+  product_name?: string;
+  link?: string;
+}
+
+export interface ManageCockpitExceptionGroup {
+  level: string;
+  type: string;
+  title: string;
+  count: number;
+  items?: ManageCockpitExceptionItem[];
+  link?: string;
+}
+
+export interface ManageCockpitResponse {
+  as_of: string;
+  kpi: {
+    open_orders: number;
+    today_report_persons: number;
+    today_report_count: number;
+    today_labor_hours: number;
+  };
+  products: ManageCockpitProductRow[];
+  orders: ManageCockpitOrderRow[];
+  discrete_processes: Array<{
+    process_name: string;
+    today_qty: number;
+    standard_hours?: number | null;
+  }>;
+  lines: Array<{
+    line_id: string;
+    line_name: string;
+    product_name?: string;
+    cycle_count?: number | null;
+    today_good_qty?: number;
+    today_defect_qty?: number | null;
+    today_hours?: number | null;
+  }>;
+  workforce: {
+    today_report_persons?: number;
+    today_labor_hours?: number;
+    equipment_total?: number;
+    equipment_active?: number;
+    equipment_idle?: number;
+    equipment_note?: string;
+  };
+  exception_groups: ManageCockpitExceptionGroup[];
+  filters?: {
+    products?: string[];
+    statuses?: string[];
+    modes?: string[];
+  };
+}
+
+export interface ManageLineDetailResponse {
+  as_of: string;
+  line_id: string;
+  line_name: string;
+  person_count?: number;
+  today_person_hours?: Array<{
+    person_id: string;
+    person_name: string;
+    hours: number;
+    qty?: number;
+  }>;
+  today_equipment_hours?: Array<{ equipment_name: string; hours: number }>;
+}
+
+export function fetchManageCockpit(params?: { as_of?: string; near_days?: number }) {
+  const q = new URLSearchParams();
+  if (params?.as_of) q.set("as_of", params.as_of);
+  if (params?.near_days != null) q.set("near_days", String(params.near_days));
+  const qs = q.toString();
+  return getData<ManageCockpitResponse>(
+    `/production-progress/manage-cockpit${qs ? `?${qs}` : ""}`,
+  );
+}
+
+export function fetchManageLineDetail(lineId: string, asOf?: string) {
+  const q = new URLSearchParams();
+  if (asOf) q.set("as_of", asOf);
+  const qs = q.toString();
+  return getData<ManageLineDetailResponse>(
+    `/production-progress/manage-cockpit/lines/${encodeURIComponent(lineId)}${qs ? `?${qs}` : ""}`,
   );
 }
 
@@ -2005,6 +2318,44 @@ export function updateShopFloorSettings(payload: Partial<ShopFloorSettings>) {
   return putData<ShopFloorSettings>("/production-progress/shop-floor-settings", payload);
 }
 
+export function resubmitShopFloorReport(
+  reportId: string,
+  payload: {
+    qty?: number;
+    process_name?: string;
+    hours?: number;
+    start_time?: string | null;
+    end_time?: string | null;
+    equipment_id?: string | null;
+    equipment_name?: string | null;
+    note?: string;
+    resubmit_note?: string;
+    submitted_by?: string;
+  },
+) {
+  return postData<ShopFloorReportItem>(
+    `/production-progress/shop-floor-reports/${reportId}/resubmit`,
+    payload,
+  );
+}
+
+export function correctShopFloorReport(
+  reportId: string,
+  payload: {
+    qty?: number;
+    hours?: number;
+    process_name?: string;
+    note: string;
+    submitted_by?: string;
+    reviewed_by?: string;
+  },
+) {
+  return postData<ShopFloorReportItem>(
+    `/production-progress/shop-floor-reports/${reportId}/correct`,
+    payload,
+  );
+}
+
 export function deleteShopFloorReport(reportId: string) {
   return deleteData<{ ok: boolean; deleted_id: string }>(
     `/production-progress/shop-floor-reports/${reportId}`,
@@ -2096,6 +2447,8 @@ export interface ProgressProductItem {
   effective_from?: string | null;
   effective_to?: string | null;
   steps: ProgressProductStep[];
+  /** 单件标准工时（分钟）= Σ(qty × unit_minutes) */
+  cycle_minutes?: number | null;
   created_by?: string | null;
   created_at?: string | null;
   updated_by?: string | null;

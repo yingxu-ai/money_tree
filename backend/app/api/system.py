@@ -14,9 +14,7 @@ from app.auth.context import CurrentUser
 from app.auth.org_schemas import (
     DeptCreate,
     DeptUpdate,
-    DictItemCreate,
     DictItemUpdate,
-    DictTypeCreate,
     DictTypeUpdate,
 )
 from app.auth.schemas import MenuCreate, MenuUpdate, RoleCreate, RoleUpdate, UserCreate, UserUpdate
@@ -301,24 +299,12 @@ async def delete_tenant(
     return success(None, trace_id=getattr(request.state, "trace_id", ""))
 
 
-@dicts_router.get("/types", dependencies=[Depends(require_permission("dict:view"))])
+@dicts_router.get("/types", dependencies=[Depends(require_permission("dict:type:view"))])
 async def list_dict_types(request: Request, session: AsyncSession = Depends(get_session)):
     return success(await DictService(session).list_types(), trace_id=getattr(request.state, "trace_id", ""))
 
 
-@dicts_router.post("/types", dependencies=[Depends(require_permission("dict:create"))])
-async def create_dict_type(
-    payload: DictTypeCreate,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-):
-    return success(
-        await DictService(session).create_type(payload),
-        trace_id=getattr(request.state, "trace_id", ""),
-    )
-
-
-@dicts_router.put("/types/{type_id}", dependencies=[Depends(require_permission("dict:update"))])
+@dicts_router.put("/types/{type_id}", dependencies=[Depends(require_permission("dict:type:update"))])
 async def update_dict_type(
     type_id: int,
     payload: DictTypeUpdate,
@@ -331,42 +317,22 @@ async def update_dict_type(
     )
 
 
-@dicts_router.delete("/types/{type_id}", dependencies=[Depends(require_permission("dict:delete"))])
-async def delete_dict_type(
-    type_id: int,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-):
-    await DictService(session).delete_type(type_id)
-    return success(None, trace_id=getattr(request.state, "trace_id", ""))
-
-
-@dicts_router.get("/items", dependencies=[Depends(require_permission("dict:view"))])
+@dicts_router.get("/items")
 async def list_dict_items(
     request: Request,
     type_id: int | None = Query(None),
     type_code: str | None = Query(None),
     session: AsyncSession = Depends(get_session),
+    _user: CurrentUser = Depends(get_current_user),
 ):
+    """字典项只读：登录即可（StatusTag/DictSelect）；管理页仅允许编辑展示字段。"""
     return success(
         await DictService(session).list_items(type_id=type_id, type_code=type_code),
         trace_id=getattr(request.state, "trace_id", ""),
     )
 
 
-@dicts_router.post("/items", dependencies=[Depends(require_permission("dict:create"))])
-async def create_dict_item(
-    payload: DictItemCreate,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-):
-    return success(
-        await DictService(session).create_item(payload),
-        trace_id=getattr(request.state, "trace_id", ""),
-    )
-
-
-@dicts_router.put("/items/{item_id}", dependencies=[Depends(require_permission("dict:update"))])
+@dicts_router.put("/items/{item_id}", dependencies=[Depends(require_permission("dict:item:update"))])
 async def update_dict_item(
     item_id: int,
     payload: DictItemUpdate,
@@ -377,16 +343,6 @@ async def update_dict_item(
         await DictService(session).update_item(item_id, payload),
         trace_id=getattr(request.state, "trace_id", ""),
     )
-
-
-@dicts_router.delete("/items/{item_id}", dependencies=[Depends(require_permission("dict:delete"))])
-async def delete_dict_item(
-    item_id: int,
-    request: Request,
-    session: AsyncSession = Depends(get_session),
-):
-    await DictService(session).delete_item(item_id)
-    return success(None, trace_id=getattr(request.state, "trace_id", ""))
 
 
 @api_permissions_router.get("", dependencies=[Depends(require_permission("api_perm:view"))])
